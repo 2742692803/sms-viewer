@@ -16,20 +16,37 @@
          background: var(--bg); color: var(--text); }
   .hidden { display: none !important; }
 
+  /* ---------- 登录页 ---------- */
+  #loginView { min-height: 100vh; display: flex; align-items: center;
+               justify-content: center; padding: 24px; }
+  .loginCard { background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+               padding: 32px; width: 100%; max-width: 380px;
+               box-shadow: 0 10px 30px rgba(15,23,42,.06); }
+  .loginCard h1 { font-size: 20px; margin-bottom: 6px; }
+  .loginCard p.sub { color: var(--muted); font-size: 13px; margin-bottom: 22px; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field input { width: 100%; }
+  input[type=password], input[type=text], select {
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 14px; background: var(--card); outline: none;
+  }
+  input[type=password]:focus, input[type=text]:focus, select:focus { border-color: var(--accent); }
+  .btnFull { width: 100%; padding: 11px; font-size: 15px; }
+  .loginMsg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .loginMsg.err { color: var(--danger); }
+  .loginMsg.ok { color: var(--ok); }
+  /* ---------- 主界面 ---------- */
   header { background: var(--card); border-bottom: 1px solid var(--border);
            padding: 14px 24px; display: flex; align-items: center;
            gap: 12px; flex-wrap: wrap; }
   header h1 { font-size: 18px; margin-right: auto; }
   .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 24px; }
   .controls input[type=text] { min-width: 220px; }
-  input[type=text], select {
-    padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-    font-size: 14px; background: var(--card); outline: none;
-  }
-  input[type=text]:focus, select:focus { border-color: var(--accent); }
   button { padding: 8px 16px; border: none; border-radius: 8px; font-size: 14px;
            cursor: pointer; background: var(--accent); color: #fff; }
   button.secondary { background: #e5e7eb; color: var(--text); }
+  button.dangerBtn { background: #fee2e2; color: var(--danger); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   #status { font-size: 13px; color: var(--muted); }
   #status.ok { color: var(--ok); }
@@ -58,48 +75,112 @@
            border-radius: 8px; padding: 10px 14px; margin: 0 24px 12px; font-size: 13px;
            white-space: pre-wrap; }
   .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+
+  /* ---------- 弹窗 ---------- */
+  .modalMask { position: fixed; inset: 0; background: rgba(15,23,42,.45);
+               display: flex; align-items: center; justify-content: center;
+               padding: 20px; z-index: 50; }
+  .modal { background: var(--card); border-radius: 14px; padding: 26px;
+           width: 100%; max-width: 400px; box-shadow: 0 20px 50px rgba(15,23,42,.2); }
+  .modal h2 { font-size: 17px; margin-bottom: 18px; }
+  .modal .field input { width: 100%; }
+  .modalActions { display: flex; gap: 10px; margin-top: 20px; }
+  .modalActions button { flex: 1; }
+  .pwMsg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .pwMsg.err { color: var(--danger); }
+  .pwMsg.ok { color: var(--ok); }
 </style>
 </head>
 <body>
-<header>
-  <h1>📱 短信查看器</h1>
-  <span id="status">正在检测设备…</span>
-</header>
 
-<div class="controls">
-  <button id="refreshBtn" class="secondary">🔄 刷新</button>
-  <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
-  <select id="filter">
-    <option value="all">全部短信</option>
-    <option value="inbox">仅收件箱</option>
-    <option value="unread">仅未读</option>
-  </select>
-  <select id="limit">
-    <option value="50">50 条</option>
-    <option value="100" selected>100 条</option>
-    <option value="300">300 条</option>
-    <option value="1000">1000 条</option>
-  </select>
-  <button id="searchBtn">🔍 查询</button>
+<!-- ==================== 登录页 ==================== -->
+<div id="loginView">
+  <div class="loginCard">
+    <h1>📱 短信查看器</h1>
+    <p class="sub">请输入访问密码</p>
+    <form id="loginForm" autocomplete="off">
+      <div class="field">
+        <label for="loginPassword">密码</label>
+        <input id="loginPassword" type="password" placeholder="请输入密码"
+               autocomplete="current-password" autofocus>
+      </div>
+      <button id="loginBtn" class="btnFull" type="submit">登 录</button>
+      <div id="loginMsg" class="loginMsg"></div>
+    </form>
+  </div>
 </div>
 
-<div id="error"></div>
-<main>
-  <div class="summary" id="summary"></div>
-  <div class="tableWrap">
-    <table>
-      <thead>
-        <tr><th>ID</th><th>发件人</th><th>短信内容</th><th>时间</th></tr>
-      </thead>
-      <tbody id="tbody"></tbody>
-    </table>
+<!-- ==================== 主界面 ==================== -->
+<div id="appView" class="hidden">
+  <header>
+    <h1>📱 短信查看器</h1>
+    <span id="status">正在检测设备…</span>
+    <button id="changePwBtn" class="secondary">🔑 修改密码</button>
+    <button id="logoutBtn" class="dangerBtn">退出</button>
+  </header>
+
+  <div class="controls">
+    <button id="refreshBtn" class="secondary">🔄 刷新</button>
+    <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
+    <select id="filter">
+      <option value="all">全部短信</option>
+      <option value="inbox">仅收件箱</option>
+      <option value="unread">仅未读</option>
+    </select>
+    <select id="limit">
+      <option value="50">50 条</option>
+      <option value="100" selected>100 条</option>
+      <option value="300">300 条</option>
+      <option value="1000">1000 条</option>
+    </select>
+    <button id="searchBtn">🔍 查询</button>
   </div>
-</main>
-<div class="foot">数据来源：adb shell content query → content://sms</div>
+
+  <div id="error"></div>
+  <main>
+    <div class="summary" id="summary"></div>
+    <div class="tableWrap">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>发件人</th><th>短信内容</th><th>时间</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </main>
+  <div class="foot">数据来源：adb shell content query → content://sms</div>
+</div>
+
+<!-- ==================== 修改密码弹窗 ==================== -->
+<div id="pwModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>修改密码</h2>
+    <form id="pwForm" autocomplete="off">
+      <div class="field">
+        <label for="oldPw">当前密码</label>
+        <input id="oldPw" type="password" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="newPw">新密码（至少 6 位）</label>
+        <input id="newPw" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="newPw2">确认新密码</label>
+        <input id="newPw2" type="password" autocomplete="new-password">
+      </div>
+      <div id="pwMsg" class="pwMsg"></div>
+      <div class="modalActions">
+        <button type="button" id="pwCancel" class="secondary">取消</button>
+        <button type="submit" id="pwSubmit">确认修改</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 
+/* ==================== 通用 ==================== */
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
@@ -110,9 +191,120 @@ async function api(path, opts) {
   const r = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts || {}));
   let data = null;
   try { data = await r.json(); } catch (_) { data = { ok: false, error: '响应解析失败' }; }
+  if (r.status === 401 && path !== '/api/login') {
+    showLogin();
+    throw new Error(data.error || '未登录');
+  }
   return { status: r.status, data };
 }
 
+/* ==================== 视图切换 ==================== */
+function showLogin() {
+  $('appView').classList.add('hidden');
+  $('loginView').classList.remove('hidden');
+  $('loginPassword').value = '';
+  setTimeout(() => $('loginPassword').focus(), 50);
+}
+
+function showApp() {
+  $('loginView').classList.add('hidden');
+  $('appView').classList.remove('hidden');
+  checkDevice();
+}
+
+/* ==================== 登录 ==================== */
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('loginPassword').value;
+  const msg = $('loginMsg');
+  const btn = $('loginBtn');
+  if (!pw) { msg.className = 'loginMsg err'; msg.textContent = '请输入密码'; return; }
+
+  btn.disabled = true;
+  msg.className = 'loginMsg';
+  msg.textContent = '登录中…';
+  try {
+    const { status, data } = await api('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    });
+    if (!data.ok) {
+      msg.className = 'loginMsg err';
+      msg.textContent = data.error || '登录失败';
+      return;
+    }
+    msg.className = 'loginMsg ok';
+    msg.textContent = '登录成功';
+    showApp();
+  } catch (err) {
+    msg.className = 'loginMsg err';
+    msg.textContent = err.message || '网络错误';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ==================== 退出 ==================== */
+$('logoutBtn').addEventListener('click', async () => {
+  try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
+  showLogin();
+});
+
+/* ==================== 修改密码 ==================== */
+function openPwModal() {
+  $('oldPw').value = ''; $('newPw').value = ''; $('newPw2').value = '';
+  $('pwMsg').textContent = ''; $('pwMsg').className = 'pwMsg';
+  $('pwModal').classList.remove('hidden');
+  setTimeout(() => $('oldPw').focus(), 50);
+}
+function closePwModal() { $('pwModal').classList.add('hidden'); }
+
+$('changePwBtn').addEventListener('click', openPwModal);
+$('pwCancel').addEventListener('click', closePwModal);
+$('pwModal').addEventListener('click', (e) => {
+  if (e.target === $('pwModal')) closePwModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('pwModal').classList.contains('hidden')) closePwModal();
+});
+
+$('pwForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const oldPassword = $('oldPw').value;
+  const newPassword = $('newPw').value;
+  const confirm = $('newPw2').value;
+  const msg = $('pwMsg');
+  const btn = $('pwSubmit');
+
+  const fail = (t) => { msg.className = 'pwMsg err'; msg.textContent = t; };
+
+  if (!oldPassword) return fail('请输入当前密码');
+  if (newPassword.length < 6) return fail('新密码至少 6 位');
+  if (newPassword !== confirm) return fail('两次输入的新密码不一致');
+  if (newPassword === oldPassword) return fail('新密码不能与当前密码相同');
+
+  btn.disabled = true;
+  msg.className = 'pwMsg';
+  msg.textContent = '提交中…';
+  try {
+    const { data } = await api('/api/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPassword, newPassword })
+    });
+    if (!data.ok) return fail(data.error || '修改失败');
+    msg.className = 'pwMsg ok';
+    msg.textContent = '密码已修改，其它设备上的登录已失效';
+    setTimeout(closePwModal, 1200);
+  } catch (err) {
+    fail(err.message || '网络错误');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ==================== 短信列表 ==================== */
 const tbody = $('tbody');
 
 function setStatus(text, cls) {
@@ -194,7 +386,16 @@ $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); }
 $('filter').addEventListener('change', load);
 $('limit').addEventListener('change', load);
 
-checkDevice();
+/* ==================== 启动：检查登录态 ==================== */
+(async function boot() {
+  try {
+    const { data } = await api('/api/auth/status');
+    if (data.authenticated) showApp();
+    else showLogin();
+  } catch (_) {
+    showLogin();
+  }
+})();
 </script>
 </body>
 </html>

@@ -4,19 +4,184 @@
  * 通过 adb shell content query 查询 Android 设备短信（无需 root），
  * 解析后以 JSON 返回给前端。
  *
- * 用法: node server.js         (默认端口 3000)
+ * 特性：
+ *  - 监听整个局域网（HOST 默认 0.0.0.0）
+ *  - 密码验证（默认密码 123456，首次登录后可在网页上修改）
+ *  - 会话基于 httpOnly Cookie，密码 scrypt 加盐存储
+ *  - 登录失败限流，防暴力破解
+ *
+ * 用法: node server.js                 (默认 0.0.0.0:3000)
  *       PORT=8080 node server.js
+ *       HOST=127.0.0.1 node server.js  (仅本机，调试用)
  *       ADB_DEVICE=emulator-5554 node server.js
  */
 const http = require('http');
 const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+const os = require('os');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '0.0.0.0';          // 监听整个局域网
 const DEVICE = process.env.ADB_DEVICE || '';         // 例如 emulator-5554
 const WEB_ROOT = __dirname;
+
+const AUTH_FILE = path.join(WEB_ROOT, '.auth.json');
+const DEFAULT_PASSWORD = '123456';
+const MIN_PASSWORD_LEN = 6;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;          // 12 小时
+const COOKIE_NAME = 'sms_session';
+const MAX_BODY = 4096;
+
+/* ------------------------------------------------------------------ */
+/* 密码与凭证存储                                                       */
+/* ------------------------------------------------------------------ */
+
+function hashPassword(password, saltHex) {
+  // scrypt：单次派生 64 字节，无需额外依赖
+  return crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 64).toString('hex');
+}
+
+function makeRecord(password, isDefault) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return {
+    v: 1,
+    salt,
+    hash: hashPassword(password, salt),
+    isDefault: !!isDefault,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function loadAuth() {
+  try {
+    const raw = fs.readFileSync(AUTH_FILE, 'utf8');
+    const rec = JSON.parse(raw);
+    if (!rec || !rec.salt || !rec.hash) throw new Error('凭证文件格式损坏');
+    return rec;
+  } catch (e) {
+    if (e.code !== 'ENOENT') {
+      console.warn(`[auth] 读取 ${AUTH_FILE} 失败(${e.message})，将重新生成默认密码`);
+    }
+    const rec = makeRecord(DEFAULT_PASSWORD, true);
+    saveAuth(rec);
+    console.log(`[auth] 已生成默认密码: ${DEFAULT_PASSWORD}（请登录后立即修改）`);
+    return rec;
+  }
+}
+
+function saveAuth(rec) {
+  // 0600：只有当前用户可读写
+  fs.writeFileSync(AUTH_FILE, JSON.stringify(rec, null, 2), { mode: 0o600 });
+  try { fs.chmodSync(AUTH_FILE, 0o600); } catch (_) { /* 忽略 */ }
+}
+
+let AUTH = loadAuth();
+
+function verifyPassword(password) {
+  const salt = AUTH.salt;
+  const expected = Buffer.from(AUTH.hash, 'hex');
+  const actual = Buffer.from(hashPassword(password, salt), 'hex');
+  if (expected.length !== actual.length) return false;
+  return crypto.timingSafeEqual(expected, actual);
+}
+
+function setPassword(newPassword) {
+  AUTH = makeRecord(newPassword, false);
+  saveAuth(AUTH);
+}
+
+/* ------------------------------------------------------------------ */
+/* 会话管理                                                             */
+/* ------------------------------------------------------------------ */
+
+const sessions = new Map();   // token -> { createdAt, ip }
+const attempts = new Map();   // ip -> { count, lockUntil }
+
+function createSession(ip) {
+  const token = crypto.randomBytes(32).toString('hex');
+  sessions.set(token, { createdAt: Date.now(), ip });
+  return token;
+}
+
+function getSession(token) {
+  if (!token) return null;
+  const s = sessions.get(token);
+  if (!s) return null;
+  if (Date.now() - s.createdAt > SESSION_TTL_MS) {
+    sessions.delete(token);
+    return null;
+  }
+  return s;
+}
+
+function dropOtherSessions(keepToken) {
+  for (const t of [...sessions.keys()]) {
+    if (t !== keepToken) sessions.delete(t);
+  }
+}
+
+// 定期清理过期会话，避免长期运行内存增长
+setInterval(() => {
+  const now = Date.now();
+  for (const [t, s] of sessions) {
+    if (now - s.createdAt > SESSION_TTL_MS) sessions.delete(t);
+  }
+}, 10 * 60 * 1000).unref();
+
+/* ------------------------------------------------------------------ */
+/* HTTP 工具                                                            */
+/* ------------------------------------------------------------------ */
+
+function parseCookies(req) {
+  const out = {};
+  const h = req.headers.cookie;
+  if (!h) return out;
+  for (const part of h.split(';')) {
+    const i = part.indexOf('=');
+    if (i === -1) continue;
+    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function clientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff) return xff.split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function sendJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.end(body);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let overflow = false;
+    const chunks = [];
+    req.on('data', (c) => {
+      if (overflow) return;
+      size += c.length;
+      if (size > MAX_BODY) { overflow = true; return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (overflow) return reject(new Error('请求体过大'));
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(new Error('JSON 格式错误')); }
+    });
+    req.on('error', reject);
+  });
+}
 
 /* ------------------------------------------------------------------ */
 /* adb 查询                                                             */
@@ -100,20 +265,6 @@ function querySms(where) {
 }
 
 /* ------------------------------------------------------------------ */
-/* HTTP 工具                                                            */
-/* ------------------------------------------------------------------ */
-
-function sendJson(res, code, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(code, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff'
-  });
-  res.end(body);
-}
-
-/* ------------------------------------------------------------------ */
 /* 路由                                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -122,7 +273,61 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   try {
-    // 首页
+    /* ---------- 公开接口 ---------- */
+
+    // 登录状态探测（不需要已登录）
+    // 注意：绝不返回"是否仍在使用默认密码"，否则未认证访问者即可判定
+    // 默认密码 123456 是否有效，从而发起定向尝试。
+    if (p === '/api/auth/status' && req.method === 'GET') {
+      const token = parseCookies(req)[COOKIE_NAME];
+      const authed = !!getSession(token);
+      return sendJson(res, 200, {
+        ok: true,
+        authenticated: authed
+      });
+    }
+
+    // 登录
+    if (p === '/api/login' && req.method === 'POST') {
+      const ip = clientIp(req);
+      const rec = attempts.get(ip);
+      if (rec && rec.lockUntil && rec.lockUntil > Date.now()) {
+        const wait = Math.ceil((rec.lockUntil - Date.now()) / 1000);
+        return sendJson(res, 429, { ok: false, error: `尝试次数过多，请 ${wait} 秒后再试` });
+      }
+
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!password) return sendJson(res, 400, { ok: false, error: '密码不能为空' });
+
+      if (!verifyPassword(password)) {
+        const cur = attempts.get(ip) || { count: 0, lockUntil: 0 };
+        cur.count += 1;
+        if (cur.count >= 5) {
+          cur.lockUntil = Date.now() + 60 * 1000;
+          cur.count = 0;
+        }
+        attempts.set(ip, cur);
+        const left = cur.lockUntil > Date.now() ? 0 : Math.max(0, 5 - (cur.count || 5));
+        return sendJson(res, 401, {
+          ok: false,
+          error: cur.lockUntil > Date.now()
+            ? '尝试次数过多，已锁定 60 秒'
+            : `密码错误，还可尝试 ${left} 次`
+        });
+      }
+
+      attempts.delete(ip);
+      const token = createSession(ip);
+      res.setHeader('Set-Cookie',
+        `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // 首页（登录页与主界面是同一文件，登录后由前端切换）
     if ((p === '/' || p === '/index.html') && (req.method === 'GET' || req.method === 'HEAD')) {
       return fs.readFile(path.join(WEB_ROOT, 'index.html'), (e, data) => {
         if (e) { res.writeHead(500); return res.end('index.html 读取失败\n'); }
@@ -135,6 +340,46 @@ const server = http.createServer(async (req, res) => {
         });
         res.end(data);
       });
+    }
+
+    /* ---------- 以下接口都需要登录 ---------- */
+
+    const token = parseCookies(req)[COOKIE_NAME];
+    const session = getSession(token);
+    if (!session) {
+      return sendJson(res, 401, { ok: false, error: '未登录或会话已过期' });
+    }
+
+    // 退出登录
+    if (p === '/api/logout' && req.method === 'POST') {
+      sessions.delete(token);
+      res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // 修改密码
+    if (p === '/api/password' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const oldPassword = typeof body.oldPassword === 'string' ? body.oldPassword : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+      if (!verifyPassword(oldPassword)) {
+        return sendJson(res, 400, { ok: false, error: '当前密码不正确' });
+      }
+      if (newPassword.length < MIN_PASSWORD_LEN) {
+        return sendJson(res, 400, { ok: false, error: `新密码至少 ${MIN_PASSWORD_LEN} 位` });
+      }
+      if (newPassword === oldPassword) {
+        return sendJson(res, 400, { ok: false, error: '新密码不能与当前密码相同' });
+      }
+
+      setPassword(newPassword);
+      dropOtherSessions(token);   // 其它设备上的登录全部失效，当前会话保留
+      console.log(`[auth] 密码已更新（来源 IP: ${clientIp(req)}）`);
+      return sendJson(res, 200, { ok: true });
     }
 
     // 查询短信
@@ -195,7 +440,30 @@ const server = http.createServer(async (req, res) => {
 /* 启动                                                                 */
 /* ------------------------------------------------------------------ */
 
+function lanIps() {
+  const out = [];
+  const ifs = os.networkInterfaces();
+  for (const name of Object.keys(ifs)) {
+    for (const ni of ifs[name] || []) {
+      if (ni.family === 'IPv4' && !ni.internal) out.push(ni.address);
+    }
+  }
+  return out;
+}
+
 server.listen(PORT, HOST, () => {
-  console.log(`SMS Viewer 已启动: http://${HOST}:${PORT}`);
-  if (DEVICE) console.log(`目标设备: ${DEVICE}`);
+  console.log('─'.repeat(56));
+  console.log('SMS Viewer 已启动');
+  console.log(`  监听地址 : ${HOST}:${PORT}`);
+  if (HOST === '0.0.0.0') {
+    console.log('  本机访问 : http://127.0.0.1:' + PORT);
+    for (const ip of lanIps()) console.log(`  局域网访问: http://${ip}:${PORT}`);
+  } else {
+    console.log(`  访问地址 : http://${HOST}:${PORT}`);
+  }
+  if (DEVICE) console.log(`  目标设备 : ${DEVICE}`);
+  if (AUTH.isDefault) {
+    console.log(`  ⚠️  当前使用默认密码 ${DEFAULT_PASSWORD}，请登录后立即修改`);
+  }
+  console.log('─'.repeat(56));
 });
