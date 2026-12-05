@@ -1,19 +1,14 @@
 'use strict';
 /**
  * SMS Viewer 后端
- * 通过 adb shell content query 查询 Android 设备短信（无需 root），
- * 解析后以 JSON 返回给前端。
+ * 通过 adb 的 content provider 查询 Android 设备短信，解析后以 JSON 返回。
  *
- * 特性：
- *  - 监听整个局域网（HOST 默认 0.0.0.0）
- *  - 密码验证（默认密码 123456，首次登录后可在网页上修改）
- *  - 会话基于 httpOnly Cookie，密码 scrypt 加盐存储
- *  - 登录失败限流，防暴力破解
+ * 流程：密码登录 → 选择/连接设备 → 查看短信
+ * 支持多设备管理：TCP（IP:端口）与 USB/模拟器共存，按会话切换。
  *
- * 用法: node server.js                 (默认 0.0.0.0:3000)
- *       PORT=8080 node server.js
- *       HOST=127.0.0.1 node server.js  (仅本机，调试用)
- *       ADB_DEVICE=emulator-5554 node server.js
+ * 用法: node server.js
+ *       PORT=8080 HOST=127.0.0.1 node server.js
+ *       ADB_DEVICE=emulator-5554 node server.js   # 预设一个设备
  */
 const http = require('http');
 const { execFile } = require('child_process');
@@ -23,23 +18,24 @@ const crypto = require('crypto');
 const os = require('os');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const HOST = process.env.HOST || '0.0.0.0';          // 监听整个局域网
-const DEVICE = process.env.ADB_DEVICE || '';         // 例如 emulator-5554
+const HOST = process.env.HOST || '0.0.0.0';
+const PRESET_DEVICE = process.env.ADB_DEVICE || '';
 const WEB_ROOT = __dirname;
 
 const AUTH_FILE = path.join(WEB_ROOT, '.auth.json');
+const DEVICES_FILE = path.join(WEB_ROOT, '.devices.json');
 const DEFAULT_PASSWORD = '123456';
 const MIN_PASSWORD_LEN = 6;
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;          // 12 小时
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const COOKIE_NAME = 'sms_session';
 const MAX_BODY = 4096;
+const DEFAULT_ADB_PORT = 5555;
 
-/* ------------------------------------------------------------------ */
-/* 密码与凭证存储                                                       */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* 密码与凭证                                                          */
+/* ================================================================== */
 
 function hashPassword(password, saltHex) {
-  // scrypt：单次派生 64 字节，无需额外依赖
   return crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 64).toString('hex');
 }
 
@@ -56,33 +52,30 @@ function makeRecord(password, isDefault) {
 
 function loadAuth() {
   try {
-    const raw = fs.readFileSync(AUTH_FILE, 'utf8');
-    const rec = JSON.parse(raw);
+    const rec = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8'));
     if (!rec || !rec.salt || !rec.hash) throw new Error('凭证文件格式损坏');
     return rec;
   } catch (e) {
     if (e.code !== 'ENOENT') {
-      console.warn(`[auth] 读取 ${AUTH_FILE} 失败(${e.message})，将重新生成默认密码`);
+      console.warn(`[auth] 读取失败(${e.message})，重新生成默认密码`);
     }
     const rec = makeRecord(DEFAULT_PASSWORD, true);
     saveAuth(rec);
-    console.log(`[auth] 已生成默认密码: ${DEFAULT_PASSWORD}（请登录后立即修改）`);
+    console.log(`[auth] 已生成默认密码: ${DEFAULT_PASSWORD}`);
     return rec;
   }
 }
 
 function saveAuth(rec) {
-  // 0600：只有当前用户可读写
   fs.writeFileSync(AUTH_FILE, JSON.stringify(rec, null, 2), { mode: 0o600 });
-  try { fs.chmodSync(AUTH_FILE, 0o600); } catch (_) { /* 忽略 */ }
+  try { fs.chmodSync(AUTH_FILE, 0o600); } catch (_) {}
 }
 
 let AUTH = loadAuth();
 
 function verifyPassword(password) {
-  const salt = AUTH.salt;
   const expected = Buffer.from(AUTH.hash, 'hex');
-  const actual = Buffer.from(hashPassword(password, salt), 'hex');
+  const actual = Buffer.from(hashPassword(password, AUTH.salt), 'hex');
   if (expected.length !== actual.length) return false;
   return crypto.timingSafeEqual(expected, actual);
 }
@@ -92,16 +85,16 @@ function setPassword(newPassword) {
   saveAuth(AUTH);
 }
 
-/* ------------------------------------------------------------------ */
-/* 会话管理                                                             */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* 会话（各自记录当前选中的设备）                                       */
+/* ================================================================== */
 
-const sessions = new Map();   // token -> { createdAt, ip }
+const sessions = new Map();   // token -> { createdAt, ip, device }
 const attempts = new Map();   // ip -> { count, lockUntil }
 
 function createSession(ip) {
   const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, { createdAt: Date.now(), ip });
+  sessions.set(token, { createdAt: Date.now(), ip, device: null });
   return token;
 }
 
@@ -122,7 +115,6 @@ function dropOtherSessions(keepToken) {
   }
 }
 
-// 定期清理过期会话，避免长期运行内存增长
 setInterval(() => {
   const now = Date.now();
   for (const [t, s] of sessions) {
@@ -130,74 +122,113 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000).unref();
 
-/* ------------------------------------------------------------------ */
-/* HTTP 工具                                                            */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* 设备清单                                                            */
+/* ================================================================== */
 
-function parseCookies(req) {
-  const out = {};
-  const h = req.headers.cookie;
-  if (!h) return out;
-  for (const part of h.split(';')) {
-    const i = part.indexOf('=');
-    if (i === -1) continue;
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+/**
+ * 结构：{ devices: [ { serial, host, port, type, alias, addedAt } ] }
+ * - type=tcp  : 由用户输入 IP:端口 添加，持久化
+ * - type=usb  : 通过 adb devices 发现的本地设备，不持久化
+ */
+let DEVICE_STORE = { devices: [] };
+
+function loadDevices() {
+  try {
+    const d = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8'));
+    if (d && Array.isArray(d.devices)) {
+      DEVICE_STORE = { devices: d.devices.filter(v => v && v.serial) };
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.warn(`[devices] 读取失败: ${e.message}`);
   }
-  return out;
 }
 
-function clientIp(req) {
-  const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff) return xff.split(',')[0].trim();
-  return (req.socket && req.socket.remoteAddress) || 'unknown';
+function saveDevices() {
+  try {
+    fs.writeFileSync(DEVICES_FILE, JSON.stringify(DEVICE_STORE, null, 2), { mode: 0o600 });
+  } catch (e) {
+    console.warn(`[devices] 保存失败: ${e.message}`);
+  }
 }
 
-function sendJson(res, code, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(code, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff'
-  });
-  res.end(body);
+function isValidHost(h) {
+  if (typeof h !== 'string') return false;
+  const s = h.trim();
+  if (!s || s.length > 253) return false;
+  // IPv4 / 主机名；拒绝空格、引号、shell 元字符
+  if (!/^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(s)) return false;
+  if (s.includes('..')) return false;
+  return true;
 }
 
-function readJsonBody(req) {
+function isValidPort(p) {
+  const n = Number(p);
+  return Number.isInteger(n) && n >= 1 && n <= 65535;
+}
+
+function findStored(serial) {
+  return DEVICE_STORE.devices.find(d => d.serial === serial) || null;
+}
+
+/* ================================================================== */
+/* adb 操作                                                            */
+/* ================================================================== */
+
+function adbDevices() {
   return new Promise((resolve, reject) => {
-    let size = 0;
-    let overflow = false;
-    const chunks = [];
-    req.on('data', (c) => {
-      if (overflow) return;
-      size += c.length;
-      if (size > MAX_BODY) { overflow = true; return; }
-      chunks.push(c);
+    execFile('adb', ['devices'], { timeout: 10000 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(err.message + '\n' + (stderr || '')));
+      const list = [];
+      for (const line of (stdout || '').split('\n')) {
+        const t = line.trim();
+        if (!t || t.startsWith('List of devices')) continue;
+        const parts = t.split(/\s+/);
+        if (parts.length >= 2) {
+          list.push({ serial: parts[0], state: parts[1] });
+        }
+      }
+      resolve(list);
     });
-    req.on('end', () => {
-      if (overflow) return reject(new Error('请求体过大'));
-      if (!chunks.length) return resolve({});
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-      catch { reject(new Error('JSON 格式错误')); }
-    });
-    req.on('error', reject);
   });
 }
 
-/* ------------------------------------------------------------------ */
-/* adb 查询                                                             */
-/* ------------------------------------------------------------------ */
+function adbConnect(host, port) {
+  return new Promise((resolve, reject) => {
+    const target = `${host}:${port}`;
+    execFile('adb', ['connect', target], { timeout: 15000 },
+      (err, stdout, stderr) => {
+        if (err) return reject(new Error(`连接失败: ${err.message}`));
+        const out = `${stdout || ''}${stderr || ''}`.trim();
+        if (/connected to/i.test(out)) return resolve(out);
+        if (/already connected/i.test(out)) return resolve(out);
+        return reject(new Error(out || '连接失败'));
+      });
+  });
+}
 
-function adbShell(shellCmd, opts, cb) {
+function adbDisconnect(target) {
+  return new Promise((resolve) => {
+    execFile('adb', ['disconnect', target], { timeout: 10000 }, (err, stdout, stderr) => {
+      resolve(`${stdout || ''}${stderr || ''}`.trim());
+    });
+  });
+}
+
+function adbShell(serial, shellCmd, opts, cb) {
   const args = [];
-  if (DEVICE) args.push('-s', DEVICE);
+  if (serial) args.push('-s', serial);
   args.push('shell', shellCmd);
   return execFile('adb', args, opts, cb);
 }
 
+/* ================================================================== */
+/* 解析                                                                */
+/* ================================================================== */
+
 /**
- * 把 adb 输出的 "Row: 0 _id=198, address=xxx, body=yyy, date=zzz" 解析为对象数组。
- * 实际格式是 key=value, key=value；value 内可能含逗号、冒号、中文标点，
- * 因此用"下一个 key=" 的位置来界定 value 边界，而不是简单按逗号切分。
+ * "Row: 0 _id=198, address=x, body=y" → 对象数组。
+ * value 可含逗号与中文标点，因此按下一个 key= 的位置界定边界。
  */
 function parseRows(output) {
   const rows = [];
@@ -235,16 +266,13 @@ function formatDate(ms) {
          `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-function querySms(where) {
+function querySms(serial, where) {
   return new Promise((resolve, reject) => {
-    // adb shell 会把多个参数用空格重新拼接后交给设备 shell 解析，
-    // 导致 where 子句里的引号丢失。必须把整条 cmd 拼成一个字符串传给 shell。
+    // adb shell 会把多参数按空格重拼导致引号丢失，故整条命令拼成单字符串
     let cmd = 'content query --uri content://sms ' +
               '--projection _id:address:body:date:read:type';
     if (where) cmd += ` --where "${where}"`;
-    // 实验确认 --extra limit:i:N 在此设备上不生效，因此查全部、代码内裁剪
 
-    // 双重保险：execFile 的 timeout 之外再加 watchdog，确保 Promise 一定结算
     let settled = false;
     const watchdog = setTimeout(() => {
       if (settled) return;
@@ -253,20 +281,132 @@ function querySms(where) {
     }, 30000);
     watchdog.unref();
 
-    adbShell(cmd, { timeout: 25000, maxBuffer: 64 * 1024 * 1024 },
+    adbShell(serial, cmd, { timeout: 25000, maxBuffer: 64 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (settled) return;
         settled = true;
         clearTimeout(watchdog);
-        if (err) return reject(new Error(`adb 执行失败: ${err.message}\n${stderr}`));
+        if (err) {
+          const msg = `${err.message}${stderr ? '\n' + stderr : ''}`;
+          if (/device offline|not found|no devices/i.test(msg)) {
+            return reject(new Error('设备不在线，请重新连接'));
+          }
+          return reject(new Error(`adb 执行失败: ${msg}`));
+        }
         resolve(stdout || '');
       });
   });
 }
 
-/* ------------------------------------------------------------------ */
-/* 路由                                                                 */
-/* ------------------------------------------------------------------ */
+function deviceModel(serial) {
+  return new Promise((resolve) => {
+    adbShell(serial, 'getprop ro.product.model', { timeout: 8000 }, (err, stdout) => {
+      if (err) return resolve('');
+      resolve((stdout || '').trim());
+    });
+  });
+}
+
+/* ================================================================== */
+/* HTTP 工具                                                           */
+/* ================================================================== */
+
+function parseCookies(req) {
+  const out = {};
+  const h = req.headers.cookie;
+  if (!h) return out;
+  for (const part of h.split(';')) {
+    const i = part.indexOf('=');
+    if (i === -1) continue;
+    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function clientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff) return xff.split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.end(JSON.stringify(obj));
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0, overflow = false;
+    const chunks = [];
+    req.on('data', (c) => {
+      if (overflow) return;
+      size += c.length;
+      if (size > MAX_BODY) { overflow = true; return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (overflow) return reject(new Error('请求体过大'));
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(new Error('JSON 格式错误')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+/* ================================================================== */
+/* 设备列表组装                                                         */
+/* ================================================================== */
+
+async function buildDeviceList(session) {
+  let live = [];
+  try { live = await adbDevices(); } catch (_) { live = []; }
+
+  const liveMap = new Map(live.map(d => [d.serial, d.state]));
+  const out = [];
+  const seen = new Set();
+
+  // 1) 用户添加的 TCP 设备
+  for (const d of DEVICE_STORE.devices) {
+    const state = liveMap.get(d.serial) || 'offline';
+    out.push({
+      serial: d.serial,
+      alias: d.alias || '',
+      type: d.type || 'tcp',
+      host: d.host || '',
+      port: d.port || '',
+      state,
+      selected: session && session.device === d.serial
+    });
+    seen.add(d.serial);
+  }
+
+  // 2) adb 发现但未登记的本地设备（USB / 模拟器）
+  for (const d of live) {
+    if (seen.has(d.serial)) continue;
+    if (/:\d+$/.test(d.serial)) continue;   // TCP 设备由上面接管
+    out.push({
+      serial: d.serial,
+      alias: '',
+      type: 'usb',
+      host: '',
+      port: '',
+      state: d.state,
+      selected: session && session.device === d.serial
+    });
+    seen.add(d.serial);
+  }
+
+  return out;
+}
+
+/* ================================================================== */
+/* 路由                                                                */
+/* ================================================================== */
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -275,19 +415,13 @@ const server = http.createServer(async (req, res) => {
   try {
     /* ---------- 公开接口 ---------- */
 
-    // 登录状态探测（不需要已登录）
-    // 注意：绝不返回"是否仍在使用默认密码"，否则未认证访问者即可判定
-    // 默认密码 123456 是否有效，从而发起定向尝试。
     if (p === '/api/auth/status' && req.method === 'GET') {
-      const token = parseCookies(req)[COOKIE_NAME];
-      const authed = !!getSession(token);
-      return sendJson(res, 200, {
-        ok: true,
-        authenticated: authed
-      });
+      // 不泄露"是否为默认密码"
+      const tok = parseCookies(req)[COOKIE_NAME];
+      const s = getSession(tok);
+      return sendJson(res, 200, { ok: true, authenticated: !!s });
     }
 
-    // 登录
     if (p === '/api/login' && req.method === 'POST') {
       const ip = clientIp(req);
       const rec = attempts.get(ip);
@@ -306,17 +440,13 @@ const server = http.createServer(async (req, res) => {
       if (!verifyPassword(password)) {
         const cur = attempts.get(ip) || { count: 0, lockUntil: 0 };
         cur.count += 1;
-        if (cur.count >= 5) {
-          cur.lockUntil = Date.now() + 60 * 1000;
-          cur.count = 0;
-        }
+        if (cur.count >= 5) { cur.lockUntil = Date.now() + 60 * 1000; cur.count = 0; }
         attempts.set(ip, cur);
-        const left = cur.lockUntil > Date.now() ? 0 : Math.max(0, 5 - (cur.count || 5));
         return sendJson(res, 401, {
           ok: false,
           error: cur.lockUntil > Date.now()
             ? '尝试次数过多，已锁定 60 秒'
-            : `密码错误，还可尝试 ${left} 次`
+            : `密码错误，还可尝试 ${Math.max(0, 5 - (cur.count || 5))} 次`
         });
       }
 
@@ -327,8 +457,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // 首页（登录页与主界面是同一文件，登录后由前端切换）
-    if ((p === '/' || p === '/index.html') && (req.method === 'GET' || req.method === 'HEAD')) {
+    if ((p === '/' || p === '/index.html') &&
+        (req.method === 'GET' || req.method === 'HEAD')) {
       return fs.readFile(path.join(WEB_ROOT, 'index.html'), (e, data) => {
         if (e) { res.writeHead(500); return res.end('index.html 读取失败\n'); }
         res.writeHead(200, {
@@ -342,7 +472,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    /* ---------- 以下接口都需要登录 ---------- */
+    /* ---------- 需要登录 ---------- */
 
     const token = parseCookies(req)[COOKIE_NAME];
     const session = getSession(token);
@@ -350,14 +480,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { ok: false, error: '未登录或会话已过期' });
     }
 
-    // 退出登录
     if (p === '/api/logout' && req.method === 'POST') {
       sessions.delete(token);
-      res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+      res.setHeader('Set-Cookie',
+        `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
       return sendJson(res, 200, { ok: true });
     }
 
-    // 修改密码
     if (p === '/api/password' && req.method === 'POST') {
       let body;
       try { body = await readJsonBody(req); }
@@ -377,28 +506,171 @@ const server = http.createServer(async (req, res) => {
       }
 
       setPassword(newPassword);
-      dropOtherSessions(token);   // 其它设备上的登录全部失效，当前会话保留
+      dropOtherSessions(token);
       console.log(`[auth] 密码已更新（来源 IP: ${clientIp(req)}）`);
       return sendJson(res, 200, { ok: true });
     }
 
-    // 查询短信
+    /* ---------- 设备管理 ---------- */
+
+    // 列出设备
+    if (p === '/api/devices' && req.method === 'GET') {
+      const devices = await buildDeviceList(session);
+      return sendJson(res, 200, { ok: true, devices, selected: session.device || null });
+    }
+
+    // 添加 / 连接设备
+    if (p === '/api/devices' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      let host = typeof body.host === 'string' ? body.host.trim() : '';
+      let portRaw = body.port;
+
+      // 支持 "1.2.3.4:5555" 这种整体输入
+      if (host.includes(':')) {
+        const idx = host.lastIndexOf(':');
+        const maybePort = host.slice(idx + 1);
+        if (/^\d+$/.test(maybePort)) {
+          portRaw = maybePort;
+          host = host.slice(0, idx);
+        }
+      }
+
+      if (!isValidHost(host)) {
+        return sendJson(res, 400, { ok: false, error: '设备地址格式不正确' });
+      }
+
+      let port = DEFAULT_ADB_PORT;
+      if (portRaw !== undefined && portRaw !== null && String(portRaw).trim() !== '') {
+        if (!isValidPort(portRaw)) {
+          return sendJson(res, 400, { ok: false, error: '端口需为 1–65535' });
+        }
+        port = Number(portRaw);
+      }
+
+      const serial = `${host}:${port}`;
+
+      try {
+        await adbConnect(host, port);
+      } catch (e) {
+        return sendJson(res, 502, { ok: false, error: e.message });
+      }
+
+      // 校验连接后是否为 device 状态
+      let state = 'unknown';
+      try {
+        const live = await adbDevices();
+        const hit = live.find(d => d.serial === serial);
+        if (hit) state = hit.state;
+      } catch (_) {}
+
+      if (state === 'offline' || state === 'unauthorized') {
+        return sendJson(res, 502, {
+          ok: false,
+          error: state === 'unauthorized'
+            ? '设备未授权，请在手机上确认 USB 调试授权'
+            : '设备连接后仍为离线状态'
+        });
+      }
+
+      // 记录
+      let rec = findStored(serial);
+      if (!rec) {
+        rec = { serial, host, port, type: 'tcp', alias: '', addedAt: new Date().toISOString() };
+        DEVICE_STORE.devices.push(rec);
+        saveDevices();
+      }
+
+      // 首次连接后自动选中
+      if (!session.device) session.device = serial;
+
+      return sendJson(res, 200, { ok: true, serial, state, selected: session.device });
+    }
+
+    // 选中设备
+    if (p === '/api/devices/select' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const serial = typeof body.serial === 'string' ? body.serial.trim() : '';
+      if (!serial) return sendJson(res, 400, { ok: false, error: '缺少设备序列号' });
+
+      const devices = await buildDeviceList(session);
+      const hit = devices.find(d => d.serial === serial);
+      if (!hit) return sendJson(res, 404, { ok: false, error: '设备不存在' });
+      if (hit.state !== 'device') {
+        return sendJson(res, 400, { ok: false, error: '设备当前不可用，请先连接' });
+      }
+
+      session.device = serial;
+      return sendJson(res, 200, { ok: true, selected: serial });
+    }
+
+    // 移除设备
+    if (p === '/api/devices' && req.method === 'DELETE') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const serial = typeof body.serial === 'string' ? body.serial.trim() : '';
+      if (!serial) return sendJson(res, 400, { ok: false, error: '缺少设备序列号' });
+
+      const idx = DEVICE_STORE.devices.findIndex(d => d.serial === serial);
+      if (idx >= 0) {
+        DEVICE_STORE.devices.splice(idx, 1);
+        saveDevices();
+      }
+      // TCP 设备同时断开
+      if (/:\d+$/.test(serial)) {
+        try { await adbDisconnect(serial); } catch (_) {}
+      }
+      // 若该设备是任何会话的当前设备，清空
+      for (const s of sessions.values()) {
+        if (s.device === serial) s.device = null;
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // 重命名（别名）
+    if (p === '/api/devices/rename' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const serial = typeof body.serial === 'string' ? body.serial.trim() : '';
+      const alias = typeof body.alias === 'string' ? body.alias.trim().slice(0, 40) : '';
+      if (!serial) return sendJson(res, 400, { ok: false, error: '缺少设备序列号' });
+
+      const rec = findStored(serial);
+      if (!rec) return sendJson(res, 404, { ok: false, error: '仅自定义设备可重命名' });
+      rec.alias = alias;
+      saveDevices();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    /* ---------- 短信 ---------- */
+
     if (p === '/api/sms' && req.method === 'GET') {
+      if (!session.device) {
+        return sendJson(res, 400, { ok: false, error: '请先选择设备' });
+      }
+
       const limit = Math.min(
         Math.max(parseInt(url.searchParams.get('limit') || '100', 10) || 100, 1), 2000);
       const keyword = (url.searchParams.get('keyword') || '').trim();
-      const filter = url.searchParams.get('filter') || 'all'; // all | unread | inbox
+      const filter = url.searchParams.get('filter') || 'all';
 
-      // where 只用固定字面量，绝不拼接用户输入，避免 shell 注入
       const whereParts = [];
       if (filter === 'unread') whereParts.push('read=0');
       if (filter === 'inbox')  whereParts.push('type=1');
       const where = whereParts.length ? whereParts.join(' AND ') : null;
 
-      const output = await querySms(where);
+      const output = await querySms(session.device, where);
       let raw = parseRows(output);
 
-      // 关键词在 Node 侧过滤：既避开 shell 注入，也不受设备端字符串比较限制
       if (keyword) {
         const kw = keyword.toLowerCase();
         raw = raw.filter(r => (r.body || '').toLowerCase().includes(kw) ||
@@ -417,16 +689,18 @@ const server = http.createServer(async (req, res) => {
       }));
 
       return sendJson(res, 200, {
-        ok: true, count: items.length, limit, device: DEVICE || 'default', items
+        ok: true, count: items.length, limit,
+        device: session.device, items
       });
     }
 
-    // adb devices 检查
-    if (p === '/api/devices' && req.method === 'GET') {
-      return execFile('adb', ['devices'], { timeout: 8000 }, (err, stdout, stderr) => {
-        if (err) return sendJson(res, 500, { ok: false, error: err.message + '\n' + stderr });
-        sendJson(res, 200, { ok: true, raw: stdout.trim().split('\n') });
-      });
+    // 当前设备信息
+    if (p === '/api/device/info' && req.method === 'GET') {
+      if (!session.device) {
+        return sendJson(res, 400, { ok: false, error: '请先选择设备' });
+      }
+      const model = await deviceModel(session.device);
+      return sendJson(res, 200, { ok: true, serial: session.device, model });
     }
 
     return sendJson(res, 404, { ok: false, error: 'Not Found' });
@@ -436,9 +710,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-/* ------------------------------------------------------------------ */
-/* 启动                                                                 */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* 启动                                                                */
+/* ================================================================== */
 
 function lanIps() {
   const out = [];
@@ -451,19 +725,48 @@ function lanIps() {
   return out;
 }
 
+// 预置设备（ADB_DEVICE），仅登记不自动连接
+if (PRESET_DEVICE) {
+  loadDevices();
+  if (!findStored(PRESET_DEVICE)) {
+    const m = /^(.+):(\d+)$/.exec(PRESET_DEVICE);
+    if (m && isValidHost(m[1]) && isValidPort(m[2])) {
+      DEVICE_STORE.devices.push({
+        serial: PRESET_DEVICE, host: m[1], port: Number(m[2]),
+        type: 'tcp', alias: '', addedAt: new Date().toISOString()
+      });
+      saveDevices();
+    }
+  }
+} else {
+  loadDevices();
+}
+
+// 启动时尝试重连已保存的 TCP 设备（失败不阻塞）
+(async () => {
+  const tcp = DEVICE_STORE.devices.filter(d => d.type === 'tcp');
+  for (const d of tcp) {
+    try {
+      await adbConnect(d.host, d.port);
+      console.log(`[devices] 已重连 ${d.serial}`);
+    } catch (_) {
+      // 静默失败，页面上会显示离线
+    }
+  }
+})();
+
 server.listen(PORT, HOST, () => {
   console.log('─'.repeat(56));
   console.log('SMS Viewer 已启动');
   console.log(`  监听地址 : ${HOST}:${PORT}`);
   if (HOST === '0.0.0.0') {
-    console.log('  本机访问 : http://127.0.0.1:' + PORT);
+    console.log(`  本机访问 : http://127.0.0.1:${PORT}`);
     for (const ip of lanIps()) console.log(`  局域网访问: http://${ip}:${PORT}`);
   } else {
     console.log(`  访问地址 : http://${HOST}:${PORT}`);
   }
-  if (DEVICE) console.log(`  目标设备 : ${DEVICE}`);
-  if (AUTH.isDefault) {
-    console.log(`  ⚠️  当前使用默认密码 ${DEFAULT_PASSWORD}，请登录后立即修改`);
-  }
+  if (AUTH.isDefault) console.log(`  ⚠️  当前使用默认密码 ${DEFAULT_PASSWORD}`);
+  const n = DEVICE_STORE.devices.length;
+  if (n) console.log(`  已保存设备: ${n} 个`);
   console.log('─'.repeat(56));
 });

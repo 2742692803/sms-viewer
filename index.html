@@ -8,7 +8,7 @@
   :root {
     --bg: #f5f6fa; --card: #fff; --border: #e2e5ee;
     --text: #24292f; --muted: #6b7280; --accent: #2563eb;
-    --accent-soft: #eff6ff; --warn: #b45309; --warn-soft: #fff7ed;
+    --accent-soft: #eff6ff; --warn: #b45309;
     --danger: #b91c1c; --ok: #15803d;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -16,41 +16,90 @@
          background: var(--bg); color: var(--text); }
   .hidden { display: none !important; }
 
-  /* ---------- 登录页 ---------- */
-  #loginView { min-height: 100vh; display: flex; align-items: center;
-               justify-content: center; padding: 24px; }
-  .loginCard { background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-               padding: 32px; width: 100%; max-width: 380px;
-               box-shadow: 0 10px 30px rgba(15,23,42,.06); }
-  .loginCard h1 { font-size: 20px; margin-bottom: 6px; }
-  .loginCard p.sub { color: var(--muted); font-size: 13px; margin-bottom: 22px; }
-  .field { margin-bottom: 16px; }
-  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-  .field input { width: 100%; }
   input[type=password], input[type=text], select {
     padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
     font-size: 14px; background: var(--card); outline: none;
   }
-  input[type=password]:focus, input[type=text]:focus, select:focus { border-color: var(--accent); }
-  .btnFull { width: 100%; padding: 11px; font-size: 15px; }
-  .loginMsg { font-size: 13px; margin-top: 12px; min-height: 18px; }
-  .loginMsg.err { color: var(--danger); }
-  .loginMsg.ok { color: var(--ok); }
-  /* ---------- 主界面 ---------- */
-  header { background: var(--card); border-bottom: 1px solid var(--border);
-           padding: 14px 24px; display: flex; align-items: center;
-           gap: 12px; flex-wrap: wrap; }
-  header h1 { font-size: 18px; margin-right: auto; }
-  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 24px; }
-  .controls input[type=text] { min-width: 220px; }
+  input:focus, select:focus { border-color: var(--accent); }
   button { padding: 8px 16px; border: none; border-radius: 8px; font-size: 14px;
            cursor: pointer; background: var(--accent); color: #fff; }
   button.secondary { background: #e5e7eb; color: var(--text); }
   button.dangerBtn { background: #fee2e2; color: var(--danger); }
   button:disabled { opacity: .5; cursor: not-allowed; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field input { width: 100%; }
+  .btnFull { width: 100%; padding: 11px; font-size: 15px; }
+  .msg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--ok); }
+
+  /* ---------- 居中卡片布局（登录 / 连接）---------- */
+  .centerWrap { min-height: 100vh; display: flex; align-items: center;
+                justify-content: center; padding: 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+          padding: 32px; width: 100%; max-width: 420px;
+          box-shadow: 0 10px 30px rgba(15,23,42,.06); }
+  .card h1 { font-size: 20px; margin-bottom: 6px; }
+  .card p.sub { color: var(--muted); font-size: 13px; margin-bottom: 22px; line-height: 1.6; }
+  .row2 { display: flex; gap: 12px; }
+  .row2 .col-host { flex: 3; }
+  .row2 .col-port { flex: 1; min-width: 90px; }
+
+  .stepBar { display: flex; align-items: center; gap: 8px; margin-bottom: 20px;
+             font-size: 12px; color: var(--muted); }
+  .stepDot { width: 22px; height: 22px; border-radius: 50%; background: #e5e7eb;
+             display: flex; align-items: center; justify-content: center;
+             font-size: 11px; color: var(--muted); flex-shrink: 0; }
+  .stepDot.on { background: var(--accent); color: #fff; }
+  .stepDot.done { background: #d1fae5; color: var(--ok); }
+  .stepLine { flex: 1; height: 2px; background: #e5e7eb; }
+
+  /* ---------- 设备列表 ---------- */
+  .devList { margin-bottom: 8px; }
+  .devItem { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+             border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px;
+             transition: border-color .15s; }
+  .devItem:hover { border-color: #c7d2fe; }
+  .devItem.isSel { border-color: var(--accent); background: var(--accent-soft); }
+  .devMain { flex: 1; min-width: 0; }
+  .devTitle { font-size: 14px; font-weight: 500; display: flex;
+              align-items: center; gap: 8px; flex-wrap: wrap; }
+  .devSub { font-size: 12px; color: var(--muted); margin-top: 3px;
+            word-break: break-all; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot.on { background: #22c55e; }
+  .dot.off { background: #d1d5db; }
+  .tag { font-size: 10px; padding: 1px 6px; border-radius: 4px;
+         background: #e5e7eb; color: var(--muted); }
+  .tag.tcp { background: #ede9fe; color: #6d28d9; }
+  .tag.usb { background: #dbeafe; color: #1d4ed8; }
+  .devActions { display: flex; gap: 6px; flex-shrink: 0; }
+  .iconBtn { padding: 5px 10px; font-size: 12px; border-radius: 6px; background: #f3f4f6;
+             color: var(--text); }
+  .iconBtn.del { background: #fee2e2; color: var(--danger); }
+  .emptyTip { text-align: center; color: var(--muted); font-size: 13px;
+              padding: 20px 0; }
+
+  .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0;
+             color: var(--muted); font-size: 12px; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* ---------- 主界面 ---------- */
+  header { background: var(--card); border-bottom: 1px solid var(--border);
+           padding: 14px 24px; display: flex; align-items: center;
+           gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin-right: auto; }
+  .devChip { display: inline-flex; align-items: center; gap: 8px;
+             background: var(--accent-soft); border: 1px solid #c7d2fe;
+             border-radius: 999px; padding: 5px 12px; font-size: 13px;
+             color: var(--accent); max-width: 240px; }
+  .devChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #status { font-size: 13px; color: var(--muted); }
   #status.ok { color: var(--ok); }
   #status.err { color: var(--danger); }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 24px; }
+  .controls input[type=text] { min-width: 200px; flex: 1; max-width: 300px; }
   main { padding: 0 24px 40px; }
   .summary { font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
   .tableWrap { background: var(--card); border: 1px solid var(--border);
@@ -83,39 +132,98 @@
   .modal { background: var(--card); border-radius: 14px; padding: 26px;
            width: 100%; max-width: 400px; box-shadow: 0 20px 50px rgba(15,23,42,.2); }
   .modal h2 { font-size: 17px; margin-bottom: 18px; }
-  .modal .field input { width: 100%; }
   .modalActions { display: flex; gap: 10px; margin-top: 20px; }
   .modalActions button { flex: 1; }
-  .pwMsg { font-size: 13px; margin-top: 12px; min-height: 18px; }
-  .pwMsg.err { color: var(--danger); }
-  .pwMsg.ok { color: var(--ok); }
+
+  @media (max-width: 640px) {
+    header, .controls { padding-left: 12px; padding-right: 12px; }
+    main { padding: 0 8px 30px; }
+    .card { padding: 24px; }
+    td.id { display: none; }
+  }
 </style>
 </head>
 <body>
 
-<!-- ==================== 登录页 ==================== -->
-<div id="loginView">
-  <div class="loginCard">
+<!-- ==================== 步骤 1：登录 ==================== -->
+<div id="loginView" class="centerWrap">
+  <div class="card">
+    <div class="stepBar">
+      <div class="stepDot on">1</div>
+      <div class="stepLine"></div>
+      <div class="stepDot">2</div>
+      <div class="stepLine"></div>
+      <div class="stepDot">3</div>
+    </div>
     <h1>📱 短信查看器</h1>
-    <p class="sub">请输入访问密码</p>
+    <p class="sub">第一步：输入访问密码</p>
     <form id="loginForm" autocomplete="off">
       <div class="field">
         <label for="loginPassword">密码</label>
         <input id="loginPassword" type="password" placeholder="请输入密码"
                autocomplete="current-password" autofocus>
       </div>
-      <button id="loginBtn" class="btnFull" type="submit">登 录</button>
-      <div id="loginMsg" class="loginMsg"></div>
+      <button id="loginBtn" class="btnFull" type="submit">下一步</button>
+      <div id="loginMsg" class="msg"></div>
     </form>
   </div>
 </div>
 
-<!-- ==================== 主界面 ==================== -->
+<!-- ==================== 步骤 2：连接设备 ==================== -->
+<div id="connectView" class="centerWrap hidden">
+  <div class="card" style="max-width:460px;">
+    <div class="stepBar">
+      <div class="stepDot done">✓</div>
+      <div class="stepLine"></div>
+      <div class="stepDot on">2</div>
+      <div class="stepLine"></div>
+      <div class="stepDot">3</div>
+    </div>
+    <h1>连接设备</h1>
+    <p class="sub">第二步：输入设备 IP 与端口，或从已有设备中选择</p>
+
+    <div id="devListBox">
+      <div class="devList" id="devList"></div>
+    </div>
+
+    <div class="divider">添加新设备</div>
+
+    <form id="connectForm" autocomplete="off">
+      <div class="field">
+        <label for="devHost">设备 IP 地址</label>
+        <div class="row2">
+          <div class="col-host">
+            <input id="devHost" type="text" placeholder="192.168.1.100" style="width:100%">
+          </div>
+          <div class="col-port">
+            <input id="devPort" type="text" placeholder="5555" style="width:100%"
+                   inputmode="numeric">
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:6px;">
+          端口留空默认 5555。手机端需先执行 <code>adb tcpip 5555</code>
+        </div>
+      </div>
+      <button id="connectBtn" class="btnFull" type="submit">连接并进入</button>
+      <div id="connectMsg" class="msg"></div>
+    </form>
+
+    <div style="display:flex;gap:10px;margin-top:18px;">
+      <button type="button" id="backToLogin" class="secondary" style="flex:1;">返回</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 步骤 3：主界面 ==================== -->
 <div id="appView" class="hidden">
   <header>
     <h1>📱 短信查看器</h1>
-    <span id="status">正在检测设备…</span>
-    <button id="changePwBtn" class="secondary">🔑 修改密码</button>
+    <button id="switchDevBtn" class="devChip" title="切换设备">
+      <span id="curDevLabel">未选择设备</span>
+      <span style="opacity:.6">切换</span>
+    </button>
+    <span id="status">就绪</span>
+    <button id="changePwBtn" class="secondary">🔑 密码</button>
     <button id="logoutBtn" class="dangerBtn">退出</button>
   </header>
 
@@ -148,10 +256,10 @@
       </table>
     </div>
   </main>
-  <div class="foot">数据来源：adb shell content query → content://sms</div>
+  <div class="foot">数据来源：adb → content://sms</div>
 </div>
 
-<!-- ==================== 修改密码弹窗 ==================== -->
+<!-- ==================== 改密码弹窗 ==================== -->
 <div id="pwModal" class="modalMask hidden">
   <div class="modal">
     <h2>修改密码</h2>
@@ -168,7 +276,7 @@
         <label for="newPw2">确认新密码</label>
         <input id="newPw2" type="password" autocomplete="new-password">
       </div>
-      <div id="pwMsg" class="pwMsg"></div>
+      <div id="pwMsg" class="msg"></div>
       <div class="modalActions">
         <button type="button" id="pwCancel" class="secondary">取消</button>
         <button type="submit" id="pwSubmit">确认修改</button>
@@ -190,7 +298,7 @@ function escapeHtml(s) {
 async function api(path, opts) {
   const r = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts || {}));
   let data = null;
-  try { data = await r.json(); } catch (_) { data = { ok: false, error: '响应解析失败' }; }
+  try { data = await r.json(); } catch (_) { data = { ok:false, error:'响应解析失败' }; }
   if (r.status === 401 && path !== '/api/login') {
     showLogin();
     throw new Error(data.error || '未登录');
@@ -198,75 +306,206 @@ async function api(path, opts) {
   return { status: r.status, data };
 }
 
+function setMsg(el, text, cls) {
+  el.textContent = text || '';
+  el.className = 'msg' + (cls ? ' ' + cls : '');
+}
+
 /* ==================== 视图切换 ==================== */
 function showLogin() {
   $('appView').classList.add('hidden');
+  $('connectView').classList.add('hidden');
   $('loginView').classList.remove('hidden');
   $('loginPassword').value = '';
   setTimeout(() => $('loginPassword').focus(), 50);
 }
 
-function showApp() {
+async function showConnect() {
   $('loginView').classList.add('hidden');
-  $('appView').classList.remove('hidden');
-  checkDevice();
+  $('appView').classList.add('hidden');
+  $('connectView').classList.remove('hidden');
+  await refreshDeviceList();
 }
 
-/* ==================== 登录 ==================== */
+async function showApp(serial, model) {
+  $('loginView').classList.add('hidden');
+  $('connectView').classList.add('hidden');
+  $('appView').classList.remove('hidden');
+  $('curDevLabel').textContent = model ? `${model} · ${serial}` : serial;
+  await load();
+}
+
+/* ==================== 步骤 1：登录 ==================== */
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const pw = $('loginPassword').value;
-  const msg = $('loginMsg');
-  const btn = $('loginBtn');
-  if (!pw) { msg.className = 'loginMsg err'; msg.textContent = '请输入密码'; return; }
+  const msg = $('loginMsg'), btn = $('loginBtn');
+  if (!pw) return setMsg(msg, '请输入密码', 'err');
 
   btn.disabled = true;
-  msg.className = 'loginMsg';
-  msg.textContent = '登录中…';
+  setMsg(msg, '登录中…');
   try {
-    const { status, data } = await api('/api/login', {
+    const { data } = await api('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: pw })
     });
-    if (!data.ok) {
-      msg.className = 'loginMsg err';
-      msg.textContent = data.error || '登录失败';
-      return;
-    }
-    msg.className = 'loginMsg ok';
-    msg.textContent = '登录成功';
-    showApp();
+    if (!data.ok) return setMsg(msg, data.error || '登录失败', 'err');
+    setMsg(msg, '');
+    await showConnect();
   } catch (err) {
-    msg.className = 'loginMsg err';
-    msg.textContent = err.message || '网络错误';
+    setMsg(msg, err.message || '网络错误', 'err');
   } finally {
     btn.disabled = false;
   }
 });
 
-/* ==================== 退出 ==================== */
+$('backToLogin').addEventListener('click', async () => {
+  try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
+  showLogin();
+});
+
+/* ==================== 步骤 2：设备列表 ==================== */
+async function refreshDeviceList() {
+  const box = $('devList');
+  box.innerHTML = '<div class="emptyTip">加载中…</div>';
+  try {
+    const { data } = await api('/api/devices');
+    if (!data.ok) throw new Error(data.error);
+    renderDeviceList(data.devices, data.selected);
+  } catch (e) {
+    box.innerHTML = `<div class="emptyTip">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderDeviceList(devices, selected) {
+  const box = $('devList');
+  box.innerHTML = '';
+  if (!devices.length) {
+    box.innerHTML = '<div class="emptyTip">暂无设备，请在下方添加</div>';
+    return;
+  }
+  devices.forEach(d => {
+    const online = d.state === 'device';
+    const isSel = d.serial === selected;
+    const label = d.alias || d.serial;
+    const tagCls = d.type === 'tcp' ? 'tcp' : 'usb';
+    const tagTxt = d.type === 'tcp' ? 'TCP' : '本地';
+
+    const el = document.createElement('div');
+    el.className = 'devItem' + (isSel ? ' isSel' : '');
+    el.innerHTML = `
+      <span class="dot ${online ? 'on' : 'off'}"></span>
+      <div class="devMain">
+        <div class="devTitle">
+          ${escapeHtml(label)}
+          <span class="tag ${tagCls}">${tagTxt}</span>
+          ${isSel ? '<span class="tag" style="background:#d1fae5;color:#15803d;">当前</span>' : ''}
+        </div>
+        <div class="devSub">${escapeHtml(d.serial)} · ${online ? '在线' : '离线'}</div>
+      </div>
+      <div class="devActions">
+        <button class="iconBtn" data-act="use" data-serial="${escapeHtml(d.serial)}"
+          ${online ? '' : 'disabled'}>使用</button>
+        ${d.type === 'tcp' ? `<button class="iconBtn del" data-act="del" data-serial="${escapeHtml(d.serial)}">移除</button>` : ''}
+      </div>`;
+    box.appendChild(el);
+  });
+
+  box.querySelectorAll('button[data-act]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const serial = btn.getAttribute('data-serial');
+      const act = btn.getAttribute('data-act');
+      if (act === 'use') await useDevice(serial);
+      else if (act === 'del') await removeDevice(serial);
+    });
+  });
+}
+
+async function useDevice(serial) {
+  const msg = $('connectMsg');
+  setMsg(msg, '正在切换…');
+  try {
+    const { data } = await api('/api/devices/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serial })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '切换失败', 'err');
+    setMsg(msg, '');
+    const info = await api('/api/device/info').catch(() => ({ data: {} }));
+    await showApp(serial, info.data && info.data.model);
+  } catch (e) {
+    setMsg(msg, e.message, 'err');
+  }
+}
+
+async function removeDevice(serial) {
+  if (!confirm(`确定移除设备 ${serial}？`)) return;
+  setMsg($('connectMsg'), '正在移除…');
+  try {
+    const { data } = await api('/api/devices', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serial })
+    });
+    if (!data.ok) return setMsg($('connectMsg'), data.error || '移除失败', 'err');
+    setMsg($('connectMsg'), '');
+    await refreshDeviceList();
+  } catch (e) {
+    setMsg($('connectMsg'), e.message, 'err');
+  }
+}
+
+$('connectForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const host = $('devHost').value.trim();
+  const port = $('devPort').value.trim();
+  const msg = $('connectMsg'), btn = $('connectBtn');
+
+  if (!host) return setMsg(msg, '请输入设备 IP 地址', 'err');
+
+  btn.disabled = true;
+  setMsg(msg, '正在连接…');
+  try {
+    const { data } = await api('/api/devices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '连接失败', 'err');
+    setMsg(msg, '');
+    const info = await api('/api/device/info').catch(() => ({ data: {} }));
+    await showApp(data.serial, info.data && info.data.model);
+  } catch (err) {
+    setMsg(msg, err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ==================== 步骤 3：主界面 ==================== */
+$('switchDevBtn').addEventListener('click', async () => {
+  await showConnect();
+});
+
 $('logoutBtn').addEventListener('click', async () => {
   try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
   showLogin();
 });
 
-/* ==================== 修改密码 ==================== */
+/* ---------- 改密码 ---------- */
 function openPwModal() {
   $('oldPw').value = ''; $('newPw').value = ''; $('newPw2').value = '';
-  $('pwMsg').textContent = ''; $('pwMsg').className = 'pwMsg';
+  setMsg($('pwMsg'), '');
   $('pwModal').classList.remove('hidden');
   setTimeout(() => $('oldPw').focus(), 50);
 }
 function closePwModal() { $('pwModal').classList.add('hidden'); }
-
 $('changePwBtn').addEventListener('click', openPwModal);
 $('pwCancel').addEventListener('click', closePwModal);
-$('pwModal').addEventListener('click', (e) => {
+$('pwModal').addEventListener('click', e => {
   if (e.target === $('pwModal')) closePwModal();
-});
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('pwModal').classList.contains('hidden')) closePwModal();
 });
 
 $('pwForm').addEventListener('submit', async (e) => {
@@ -274,19 +513,16 @@ $('pwForm').addEventListener('submit', async (e) => {
   const oldPassword = $('oldPw').value;
   const newPassword = $('newPw').value;
   const confirm = $('newPw2').value;
-  const msg = $('pwMsg');
-  const btn = $('pwSubmit');
-
-  const fail = (t) => { msg.className = 'pwMsg err'; msg.textContent = t; };
+  const msg = $('pwMsg'), btn = $('pwSubmit');
+  const fail = t => setMsg(msg, t, 'err');
 
   if (!oldPassword) return fail('请输入当前密码');
   if (newPassword.length < 6) return fail('新密码至少 6 位');
-  if (newPassword !== confirm) return fail('两次输入的新密码不一致');
-  if (newPassword === oldPassword) return fail('新密码不能与当前密码相同');
+  if (newPassword !== confirm) return fail('两次输入不一致');
+  if (newPassword === oldPassword) return fail('不能与当前密码相同');
 
   btn.disabled = true;
-  msg.className = 'pwMsg';
-  msg.textContent = '提交中…';
+  setMsg(msg, '提交中…');
   try {
     const { data } = await api('/api/password', {
       method: 'POST',
@@ -294,9 +530,8 @@ $('pwForm').addEventListener('submit', async (e) => {
       body: JSON.stringify({ oldPassword, newPassword })
     });
     if (!data.ok) return fail(data.error || '修改失败');
-    msg.className = 'pwMsg ok';
-    msg.textContent = '密码已修改，其它设备上的登录已失效';
-    setTimeout(closePwModal, 1200);
+    setMsg(msg, '密码已修改', 'ok');
+    setTimeout(closePwModal, 1000);
   } catch (err) {
     fail(err.message || '网络错误');
   } finally {
@@ -304,17 +539,12 @@ $('pwForm').addEventListener('submit', async (e) => {
   }
 });
 
-/* ==================== 短信列表 ==================== */
+/* ---------- 短信列表 ---------- */
 const tbody = $('tbody');
-
-function setStatus(text, cls) {
-  $('status').textContent = text;
-  $('status').className = cls || '';
-}
-
-function showError(msg) {
+function setStatus(t, cls) { $('status').textContent = t; $('status').className = cls || ''; }
+function showError(m) {
   const el = $('error');
-  if (msg) { el.textContent = msg; el.style.display = 'block'; }
+  if (m) { el.textContent = m; el.style.display = 'block'; }
   else el.style.display = 'none';
 }
 
@@ -324,18 +554,20 @@ function render(items) {
     tbody.innerHTML = '<tr><td colspan="4"><div class="empty">📭 没有匹配的短信</div></td></tr>';
     return;
   }
+  const frag = document.createDocumentFragment();
   items.forEach(it => {
     const unread = it.read === 0 ? '<span class="badge unread">未读</span>' : '';
-    const typeBadge = it.type === '1' ? '<span class="badge">收件</span>'
-                     : it.type === '2' ? '<span class="badge">已发</span>' : '';
+    const tb = it.type === '1' ? '<span class="badge">收件</span>'
+             : it.type === '2' ? '<span class="badge">已发</span>' : '';
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td class="id">${escapeHtml(it.id)}</td>
-      <td class="addr">${escapeHtml(it.address)}${typeBadge}</td>
+      <td class="addr">${escapeHtml(it.address)}${tb}</td>
       <td class="body">${escapeHtml(it.body)}${unread}</td>
       <td class="time">${escapeHtml(it.date)}</td>`;
-    tbody.appendChild(tr);
+    frag.appendChild(tr);
   });
+  tbody.appendChild(frag);
 }
 
 async function load() {
@@ -345,19 +577,21 @@ async function load() {
   $('searchBtn').disabled = true;
   $('refreshBtn').disabled = true;
   showError(null);
-  setStatus('正在查询设备短信…');
+  setStatus('查询中…');
+
   const q = new URLSearchParams({ limit, filter });
   if (keyword) q.set('keyword', keyword);
   try {
     const { data } = await api('/api/sms?' + q.toString());
-    if (!data.ok) throw new Error(data.error || '未知错误');
+    if (!data.ok) throw new Error(data.error || '查询失败');
     render(data.items);
     $('summary').textContent =
       `共返回 ${data.count} 条短信${keyword ? `（关键词：${keyword}）` : ''}` +
       `${filter !== 'all' ? `（筛选：${filter}）` : ''} · 设备：${data.device}`;
     setStatus(`✅ 查询成功 · ${data.count} 条`, 'ok');
   } catch (e) {
-    showError('查询失败：' + e.message + '\n\n可能原因：1) adb 未找到/设备离线  2) 后端未启动');
+    showError('查询失败：' + e.message +
+      '\n\n可能原因：1) 设备已离线  2) adb 未安装  3) 设备未授权');
     setStatus('❌ 查询失败', 'err');
     $('summary').textContent = '';
   } finally {
@@ -366,32 +600,25 @@ async function load() {
   }
 }
 
-async function checkDevice() {
-  try {
-    const { data } = await api('/api/devices');
-    if (!data.ok) throw new Error(data.error);
-    const lines = data.raw.filter(l => l.trim() && !l.startsWith('List'));
-    const ok = lines.filter(l => /device$/.test(l.trim()));
-    if (ok.length) setStatus(`✅ 设备在线：${ok.map(l => l.trim().split(/\s+/)[0]).join(', ')}`, 'ok');
-    else setStatus('⚠️ 暂无在线设备，请检查 adb 连接');
-  } catch (e) {
-    setStatus('⚠️ 无法检测设备：' + e.message);
-  }
-  load();
-}
-
 $('searchBtn').addEventListener('click', load);
 $('refreshBtn').addEventListener('click', load);
 $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
 $('filter').addEventListener('change', load);
 $('limit').addEventListener('change', load);
 
-/* ==================== 启动：检查登录态 ==================== */
+/* ==================== 启动 ==================== */
 (async function boot() {
   try {
     const { data } = await api('/api/auth/status');
-    if (data.authenticated) showApp();
-    else showLogin();
+    if (!data.authenticated) return showLogin();
+    // 已登录：看是否已选设备
+    const d = await api('/api/devices').catch(() => ({ data: {} }));
+    if (d.data && d.data.selected) {
+      const info = await api('/api/device/info').catch(() => ({ data: {} }));
+      await showApp(d.data.selected, info.data && info.data.model);
+    } else {
+      await showConnect();
+    }
   } catch (_) {
     showLogin();
   }

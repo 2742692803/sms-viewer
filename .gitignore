@@ -1,6 +1,9 @@
 # 运行时生成的认证凭证（含密码哈希），绝不入库
 .auth.json
 
+# 本地设备清单（含内网 IP），不随仓库分发
+.devices.json
+
 # 依赖
 node_modules/
 package-lock.json
