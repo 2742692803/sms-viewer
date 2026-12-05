@@ -1,0 +1,27 @@
+# 运行时生成的认证凭证（含密码哈希），绝不入库
+.auth.json
+
+# 依赖
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# 日志与临时文件
+*.log
+logs/
+npm-debug.log*
+yarn-error.log*
+
+# 编辑器与系统
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# 环境变量
+.env
+.env.local
+.env.*.local
