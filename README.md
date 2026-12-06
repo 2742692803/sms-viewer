@@ -58,36 +58,13 @@ PORT=8080 HOST=127.0.0.1 node server.js
 ADB_DEVICE=192.168.1.50:5555 node server.js
 ```
 
-## 开机自启动
-
-用 systemd 托管：
+## 运行
 
 ```bash
-sudo tee /etc/systemd/system/sms-viewer.service > /dev/null <<'EOF'
-[Unit]
-Description=SMS Viewer
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/sms-viewer
-ExecStart=/usr/bin/node /opt/sms-viewer/server.js
-Restart=always
-RestartSec=3
-Environment=PORT=3000
-Environment=HOST=0.0.0.0
-Environment=DATA_DIR=/opt/sms-viewer
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl daemon-reload
-sudo systemctl enable --now sms-viewer
+node server.js
 ```
 
-若要真正做到「开机就能用」，还需处理设备就绪时序——宿主机 adb server 通常不是常驻服务。
-完整方案见 [AUTOSTART.md](AUTOSTART.md)。
+浏览器访问 http://127.0.0.1:3000 。完整部署说明见 [DEPLOY.md](DEPLOY.md)。
 
 ## 多设备管理
 
@@ -152,7 +129,6 @@ sudo systemctl enable --now sms-viewer
 sms-viewer/
 ├── server.js      # 后端：认证、设备管理、adb 查询
 ├── index.html     # 前端：登录 / 连接设备 / 短信列表
-├── AUTOSTART.md   # 开机自启动完整方案
 ├── DEPLOY.md      # 部署指南
 ├── .gitignore
 └── README.md
