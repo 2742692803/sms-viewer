@@ -181,7 +181,81 @@ docker run -d -e TZ=Asia/Shanghai -p 3000:3000 sms-viewer:latest
 
 ---
 
-## 七、安全提醒
+## 七、构建期常见问题
+
+### `E: List directory /var/lib/apt/lists/partial is missing`
+
+```
+=> ERROR [2/5] RUN apt-get update && apt-get install -y ...
+E: List directory /var/lib/apt/lists/partial is missing. - Acquire (1: Operation not permitted)
+```
+
+**原因**：构建容器内 apt 无法写入 `/var/lib/apt/lists/partial`。
+
+常见触发环境：
+
+- 宿主机是 **Android / Termux**（rootfs 常为只读或 uid 映射异常）
+- 宿主机根文件系统 `ro`（只读挂载）
+- Docker **跑在容器里**（嵌套容器），uid 映射导致 root 无法写宿主机 owned 目录
+- 宿主机 `/var/lib/apt/lists/partial` 权限为 `700` 且属主与容器内 root 不匹配
+
+**本项目的解决方案**：**完全不使用 apt**。
+
+`scripts/install-adb.js` 在构建期直接从 Debian 仓库拉取 `.deb` 包并用 Node 解包，
+只依赖 Node 与 `tar`：
+
+| 组件 | 来源 |
+|------|------|
+| `adb` | `pool/main/a/android-platform-tools/adb_*.deb` |
+| `android-libbase` `android-liblog` `android-libcutils` `android-libziparchive` `android-libboringssl` | 同源包 |
+| `libbrotli1` `liblz4-1` `libzstd1` `libprotobuf32t64` `libusb-1.0-0` | Debian 标准库 |
+
+脚本会：
+
+1. 读 `Packages.gz` 索引取得每个包的准确 `Filename`（不猜路径）
+2. 解 ar 归档 → 解 `data.tar.xz`（xz 用系统 `tar`）
+3. 合并所有包的 `usr/lib/` 到 `/opt/android-platform-tools/lib/`
+4. **解引用符号链接**（Debian 的 `libfoo.so.1` → `libfoo.so.1.1.0`，否则复制后断链）
+5. 生成 `env.sh`，写入正确的 `LD_LIBRARY_PATH`
+
+时区同样不装 `tzdata` —— Node 的 `Intl` 自带完整时区数据库。
+
+### 其它构建期错误
+
+**`dpkg --print-architecture` 不可用**
+
+极端精简的基础镜像可能没有 dpkg。改用：
+
+```dockerfile
+RUN set -eux; \
+    node /tmp/install-adb.js --arch "$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')" \
+      --dest /opt/android-platform-tools
+```
+
+**下载超时（网络受限）**
+
+安装脚本内置多个镜像源并自动回退：
+
+```
+https://mirrors.tuna.tsinghua.edu.cn/debian/
+https://deb.debian.org/debian/
+https://mirrors.ustc.edu.cn/debian/
+```
+
+若全部失败，可先在宿主机下载好再挂载：
+
+```bash
+# 宿主机
+mkdir -p ./adb && cd adb
+for p in adb_34.0.5-12_amd64.deb; do
+  curl -LO "http://deb.debian.org/debian/pool/main/a/android-platform-tools/$p"
+done
+# 容器构建时改用 COPY
+```
+
+---
+
+## 八、安全提醒
 
 - 容器默认监听 `0.0.0.0:3000`，**会暴露到局域网**。生产环境建议：
   - 加 `--network host` 但在宿主机用防火墙限制来源

@@ -5,6 +5,11 @@
 # ===================================================================
 set -e
 
+# adb 的共享库路径由构建期脚本生成（不同架构 triplet 不同）
+if [ -f /opt/android-platform-tools/env.sh ]; then
+  . /opt/android-platform-tools/env.sh
+fi
+
 echo "[entrypoint] 启动 adb server…"
 # 尝试启动本容器的 adb server（host 网络下会连到宿主机已有的 server）
 adb start-server >/dev/null 2>&1 || true

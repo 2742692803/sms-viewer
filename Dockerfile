@@ -1,6 +1,17 @@
 # ===================================================================
 #  SMS Viewer · Docker 镜像
-#  基于 Node.js 官方 slim 镜像，包含 adb 与项目源码。
+#
+#  关键设计：不使用 apt 安装 adb。
+#
+#  原因：部分宿主环境（Android/Termux、只读根文件系统、嵌套容器）
+#  会让 apt 无法写入 /var/lib/apt/lists/partial，构建直接失败：
+#    E: List directory /var/lib/apt/lists/partial is missing.
+#
+#  替代方案：构建期用 Node 脚本直接从 Debian 仓库取 .deb 并解包，
+#  得到架构原生的 adb 及其全部 .so 依赖。只需 Node 与 tar，
+#  不碰 apt，也不依赖 unzip / python3 / dpkg。
+#
+#  时区同样不装 tzdata —— Node 的 Intl 自带完整时区数据库。
 # ===================================================================
 FROM node:20-bookworm-slim
 
@@ -8,22 +19,26 @@ LABEL org.opencontainers.image.title="SMS Viewer" \
       org.opencontainers.image.description="Android 短信查看网页服务（局域网/多设备）" \
       org.opencontainers.image.licenses="MIT"
 
-# adb + 证书信任
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        adb \
-        ca-certificates \
-        tzdata \
-    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
 
-# 时区（可选，按需修改）
+# ---------- adb 安装（不依赖 apt）----------
+COPY scripts/install-adb.js /tmp/install-adb.js
+RUN set -eux; \
+    node /tmp/install-adb.js \
+      --arch "$(dpkg --print-architecture)" \
+      --dest /opt/android-platform-tools; \
+    rm -f /tmp/install-adb.js
+
+# PATH 由 entrypoint 从 env.sh 加载（LD_LIBRARY_PATH 依架构而定）
+ENV PATH="/opt/android-platform-tools/bin:${PATH}"
+
+# ---------- 时区（Node Intl 内置，无需 tzdata）----------
 ENV TZ=Asia/Shanghai
 
-# 项目代码（仅运行时必需文件，其余由 .dockerignore 排除）
-WORKDIR /app
+# ---------- 项目代码 ----------
 COPY server.js index.html docker-entrypoint.sh ./
 
-# 运行用户
+# ---------- 运行用户 ----------
 RUN useradd -m -u 1000 smsviewer \
     && mkdir -p /app/data \
     && chown -R smsviewer:smsviewer /app \
