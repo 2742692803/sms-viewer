@@ -1,0 +1,15 @@
+# 构建产物与本地状态，不进镜像
+.git
+.gitignore
+data/
+*.log
+
+# 文档与脚本（镜像内不需要）
+README.md
+DOCKER.md
+docker-compose.yml
+build.sh
+
+# 敏感文件
+.auth.json
+.devices.json

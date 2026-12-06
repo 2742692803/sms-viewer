@@ -21,9 +21,11 @@ const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 const PRESET_DEVICE = process.env.ADB_DEVICE || '';
 const WEB_ROOT = __dirname;
+// 数据目录：容器化时可用 DATA_DIR 指向挂载卷，保证凭证与设备清单持久化
+const DATA_DIR = process.env.DATA_DIR || WEB_ROOT;
 
-const AUTH_FILE = path.join(WEB_ROOT, '.auth.json');
-const DEVICES_FILE = path.join(WEB_ROOT, '.devices.json');
+const AUTH_FILE = path.join(DATA_DIR, '.auth.json');
+const DEVICES_FILE = path.join(DATA_DIR, '.devices.json');
 const DEFAULT_PASSWORD = '123456';
 const MIN_PASSWORD_LEN = 6;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -70,6 +72,9 @@ function saveAuth(rec) {
   fs.writeFileSync(AUTH_FILE, JSON.stringify(rec, null, 2), { mode: 0o600 });
   try { fs.chmodSync(AUTH_FILE, 0o600); } catch (_) {}
 }
+
+// 确保数据目录存在（容器挂载卷时目录可能为空）
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (_) {}
 
 let AUTH = loadAuth();
 

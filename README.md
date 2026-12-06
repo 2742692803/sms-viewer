@@ -48,6 +48,7 @@ adb tcpip 5555
 |------|--------|------|
 | `PORT` | `3000` | 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址。设为 `127.0.0.1` 则仅本机可访问 |
+| `DATA_DIR` | 项目目录 | 凭证与设备清单存放位置，容器化时指向挂载卷 |
 | `ADB_DEVICE` | 空 | 预置一个 TCP 设备，格式 `IP:端口` |
 
 示例：
@@ -56,6 +57,22 @@ adb tcpip 5555
 PORT=8080 HOST=127.0.0.1 node server.js
 ADB_DEVICE=192.168.1.50:5555 node server.js
 ```
+
+## Docker 部署
+
+```bash
+./build.sh --run --host      # 构建并启动（host 网络，adb 可直连设备）
+```
+
+或使用 Compose：
+
+```bash
+docker compose up -d --build
+```
+
+镜像基于 `node:20-bookworm-slim`，内置 `adb`，无需额外依赖。
+
+**容器内 adb 连接设备的三种方案**（host 网络 / bridge + IP / 挂载 USB）详见 [DOCKER.md](DOCKER.md)。
 
 ## 多设备管理
 
@@ -120,6 +137,10 @@ ADB_DEVICE=192.168.1.50:5555 node server.js
 sms-viewer/
 ├── server.js      # 后端：认证、设备管理、adb 查询
 ├── index.html     # 前端：登录 / 连接设备 / 短信列表
+├── Dockerfile     # 镜像构建
+├── docker-compose.yml
+├── build.sh       # 构建与启动脚本
+├── DOCKER.md      # 容器化与 adb 连接详解
 ├── .gitignore
 └── README.md
 ```
