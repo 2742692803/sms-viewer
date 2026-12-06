@@ -334,7 +334,47 @@ async function installFromDebian() {
   }
 
   fs.rmSync(staging, { recursive: true, force: true });
-  return binDir;
+  return { binDir, libPaths };
+}
+
+/**
+ * 构建期自检：确认装好的 adb 真的能执行。
+ * 不通过就立刻失败并给出诊断，避免运行期才报 spawn ENOENT。
+ */
+function selfTest(binDir, libPaths) {
+  const adb = path.join(binDir, 'adb');
+  const env = { ...process.env };
+  if (libPaths && libPaths.length) env.LD_LIBRARY_PATH = libPaths.join(':');
+  env.PATH = `${binDir}:${env.PATH || ''}`;
+
+  console.log('[install-adb] 自检：执行 adb version ...');
+  let out = '';
+  let ok = false;
+  try {
+    out = execFileSync(adb, ['version'], { env, timeout: 20000, encoding: 'utf8' });
+    ok = true;
+  } catch (e) {
+    console.error('[install-adb] 自检失败：' + e.message);
+    if (e.stderr) console.error('[install-adb] stderr: ' + e.stderr);
+  }
+
+  if (!ok) {
+    // 逐项诊断
+    for (const f of ['adb', 'bin', 'lib']) {
+      const p = path.join(DEST, f);
+      try {
+        const st = fs.statSync(p);
+        console.error(`[install-adb]   ${p}: mode=${(st.mode & 0o777).toString(8)}`);
+      } catch (e) {
+        console.error(`[install-adb]   ${p}: ${e.code || e.message}`);
+      }
+    }
+    throw new Error('adb 自检未通过，安装的 adb 无法执行');
+  }
+
+  const line = (out.split('\n')[0] || '').trim();
+  console.log(`[install-adb] 自检通过: ${line}`);
+  return out;
 }
 
 function walk(dir, out = []) {
@@ -437,7 +477,10 @@ async function installFromPlatformTools() {
         }
         fs.rmSync(tmp, { recursive: true, force: true });
         console.log('  platform-tools 安装完成');
-        return;
+        // platform-tools 自带 lib64/libc++.so，库目录即 DEST/lib64
+        const libPaths = fs.existsSync(path.join(DEST, 'lib64'))
+          ? [path.join(DEST, 'lib64')] : [];
+        return { binDir: path.join(DEST, 'bin'), libPaths };
       } catch (e) {
         console.warn(`  失败: ${e.message}`);
       }
@@ -453,8 +496,9 @@ async function main() {
 
   try {
     console.log('[install-adb] 尝试 Debian 官方包（架构原生）');
-    const binDir = await installFromDebian();
+    const { binDir, libPaths } = await installFromDebian();
     console.log(`[install-adb] Debian 方式成功: ${path.join(binDir, 'adb')}`);
+    selfTest(binDir, libPaths);
     return;
   } catch (e) {
     console.warn(`[install-adb] Debian 方式失败: ${e.message}`);
@@ -462,8 +506,9 @@ async function main() {
 
   try {
     console.log('[install-adb] 回退到 Google platform-tools');
-    await installFromPlatformTools();
+    const binDir = await installFromPlatformTools();
     console.log('[install-adb] platform-tools 方式成功');
+    selfTest(binDir, null);
     return;
   } catch (e) {
     console.warn(`[install-adb] platform-tools 方式失败: ${e.message}`);

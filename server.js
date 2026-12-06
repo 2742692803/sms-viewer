@@ -200,6 +200,21 @@ const ADB_CANDIDATES = [
 
 let ADB_BIN = null;
 
+/** 探测某个路径是否可执行；不可执行时说明原因 */
+function probeExec(p) {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return { path: p, ok: true, reason: null };
+  } catch (e) {
+    let exists = false;
+    try { fs.accessSync(p, fs.constants.F_OK); exists = true; } catch (_) {}
+    return {
+      path: p, ok: false, exists,
+      reason: !exists ? 'not-found' : 'not-executable'
+    };
+  }
+}
+
 function resolveAdb() {
   if (ADB_BIN) return ADB_BIN;
   // 1) PATH 中查找（最常见）
@@ -751,6 +766,38 @@ const server = http.createServer(async (req, res) => {
       }
       const model = await deviceModel(session.device);
       return sendJson(res, 200, { ok: true, serial: session.device, model });
+    }
+
+    // adb 诊断：报告 adb 的定位结果与各候选路径的实际状态
+    if (p === '/api/device/adb-info' && req.method === 'GET') {
+      const probes = [];
+      for (const p of ADB_CANDIDATES) probes.push(probeExec(p));
+      // 顺便列出 /opt/android-platform-tools 的目录结构（若存在）
+      const optDir = '/opt/android-platform-tools';
+      let optListing = null;
+      try {
+        optListing = {
+          exists: true,
+          entries: fs.readdirSync(optDir),
+          bin: fs.existsSync(path.join(optDir, 'bin'))
+            ? fs.readdirSync(path.join(optDir, 'bin')) : null,
+          libTop: fs.existsSync(path.join(optDir, 'lib'))
+            ? fs.readdirSync(path.join(optDir, 'lib')) : null,
+          envSh: fs.existsSync(path.join(optDir, 'env.sh'))
+        };
+      } catch (e) {
+        optListing = { exists: false, error: e.message };
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        resolved: resolveAdb(),
+        pathEnv: process.env.PATH || '',
+        ldLibraryPath: process.env.LD_LIBRARY_PATH || '',
+        home: os.homedir(),
+        uid: process.getuid ? process.getuid() : null,
+        probes,
+        opt: optListing
+      });
     }
 
     return sendJson(res, 404, { ok: false, error: 'Not Found' });
