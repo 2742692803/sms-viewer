@@ -4,6 +4,31 @@ SMS Viewer 零依赖，无需 `npm install`，直接用 Node 运行即可。
 
 ---
 
+## 先选版本
+
+| 版本 | 适合 | 下载 |
+|------|------|------|
+| **PC 版**（本仓库） | 电脑上跑，用 adb 连手机 | `git clone` 本仓库 |
+| **安卓模块版** | 手机上跑，需 root，**不需要电脑** | [**Releases 发布页面**](https://github.com/2742692803/sms-viewer/releases) |
+
+### 安卓模块版安装步骤
+
+1. 在 [Releases 页面](https://github.com/2742692803/sms-viewer/releases) 下载 `sms-viewer-v1.0.0.zip`
+2. KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
+3. 重启手机
+
+重启后服务自动启动，浏览器访问 `http://<手机IP>:8080`，默认密码 `123456`。
+
+核对校验和：
+
+```
+sha256: 9a1b6e647fc1916951d95a7c5538d42ef537cefca10fa081210f9e93f8f44739
+```
+
+> 下面是 **PC 版**的部署说明。
+
+---
+
 ## 零、先决条件
 
 - **Node.js 16+**（推荐 20/22）

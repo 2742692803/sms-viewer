@@ -2,7 +2,32 @@
 
 一个本地/局域网使用的 Android 短信查看工具。通过 `adb shell content query` 读取设备短信，无需 root，浏览器页面实时展示。支持多设备管理与远程设备（TCP）连接。
 
-## 快速上手
+## 两个版本
+
+本项目提供两种运行形态，按你的需求选择：
+
+| 版本 | 运行环境 | 是否需要电脑 | 下载 |
+|------|---------|-------------|------|
+| **PC 版**（本仓库） | 电脑 + Node.js | 需要 | `git clone` 或 [下载源码](https://github.com/2742692803/sms-viewer/archive/refs/heads/main.zip) |
+| **安卓模块版** | 手机（需 root） | **不需要** | 👉 [**发布页面下载**](https://github.com/2742692803/sms-viewer/releases) |
+
+### 安卓模块版（Magisk / KernelSU）
+
+不想用电脑？直接在手机上跑。基于 root 权限读取短信，**不需要 adb、不需要连接电脑**。
+
+1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-viewer/releases)** 下载 `sms-viewer-v1.0.0.zip`
+2. 打开 KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
+3. 重启手机
+
+重启后服务自动启动，浏览器访问 `http://<手机IP>:8080`，默认密码 `123456`。
+
+> 下载后请核对校验和：
+>
+> ```
+> sha256: 9a1b6e647fc1916951d95a7c5538d42ef537cefca10fa081210f9e93f8f44739
+> ```
+
+## 快速上手（PC 版）
 
 ```bash
 node server.js
