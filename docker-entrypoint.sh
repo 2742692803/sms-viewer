@@ -3,12 +3,16 @@
 #  SMS Viewer · 容器入口脚本
 #  等待 adb server 与设备就绪后再启动服务，避免开机时序问题。
 # ===================================================================
-set -e
 
-# adb 的共享库路径由构建期脚本生成（不同架构 triplet 不同）
+# adb 的共享库路径由构建期脚本生成（不同架构 triplet 不同）。
+# 注意不能用 set -e：若 env.sh 缺失或 source 失败，不应导致容器退出，
+# 应退化为使用 PATH 中的系统 adb。
 if [ -f /opt/android-platform-tools/env.sh ]; then
-  . /opt/android-platform-tools/env.sh
+  # shellcheck disable=SC1091
+  . /opt/android-platform-tools/env.sh || true
 fi
+
+echo "[entrypoint] adb 路径: $(command -v adb 2>/dev/null || echo '未找到')"
 
 echo "[entrypoint] 启动 adb server…"
 # 尝试启动本容器的 adb server（host 网络下会连到宿主机已有的 server）

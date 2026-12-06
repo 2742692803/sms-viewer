@@ -180,9 +180,54 @@ function findStored(serial) {
 /* adb 操作                                                            */
 /* ================================================================== */
 
+/**
+ * 定位 adb 可执行文件。
+ *
+ * 直接 execFile('adb') 依赖 process.env.PATH，在容器化环境里容易出问题：
+ *   - PATH 未包含 /opt/android-platform-tools/bin
+ *   - 目录权限不足导致非 root 用户无法进入（表现为 spawn ENOENT，
+ *     尽管文件确实存在）
+ * 因此这里显式探测常见安装位置，返回绝对路径。
+ */
+const ADB_CANDIDATES = [
+  process.env.ADB_PATH,
+  '/opt/android-platform-tools/bin/adb',
+  '/usr/local/bin/adb',
+  '/usr/bin/adb',
+  '/opt/android-sdk/platform-tools/adb',
+  path.join(os.homedir() || '/tmp', 'Android/Sdk/platform-tools/adb')
+].filter(Boolean);
+
+let ADB_BIN = null;
+
+function resolveAdb() {
+  if (ADB_BIN) return ADB_BIN;
+  // 1) PATH 中查找（最常见）
+  const pathDirs = (process.env.PATH || '').split(':').filter(Boolean);
+  for (const d of pathDirs) {
+    const p = path.join(d, 'adb');
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      ADB_BIN = p;
+      return ADB_BIN;
+    } catch (_) { /* 继续找 */ }
+  }
+  // 2) 常见安装位置
+  for (const p of ADB_CANDIDATES) {
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      ADB_BIN = p;
+      return ADB_BIN;
+    } catch (_) { /* 继续找 */ }
+  }
+  // 3) 兜底：仍返回 'adb'，让系统按 PATH 规则解析并给出原始错误
+  ADB_BIN = 'adb';
+  return ADB_BIN;
+}
+
 function adbDevices() {
   return new Promise((resolve, reject) => {
-    execFile('adb', ['devices'], { timeout: 10000 }, (err, stdout, stderr) => {
+    execFile(resolveAdb(), ['devices'], { timeout: 10000 }, (err, stdout, stderr) => {
       if (err) return reject(new Error(err.message + '\n' + (stderr || '')));
       const list = [];
       for (const line of (stdout || '').split('\n')) {
@@ -201,7 +246,7 @@ function adbDevices() {
 function adbConnect(host, port) {
   return new Promise((resolve, reject) => {
     const target = `${host}:${port}`;
-    execFile('adb', ['connect', target], { timeout: 15000 },
+    execFile(resolveAdb(), ['connect', target], { timeout: 15000 },
       (err, stdout, stderr) => {
         if (err) return reject(new Error(`连接失败: ${err.message}`));
         const out = `${stdout || ''}${stderr || ''}`.trim();
@@ -214,7 +259,7 @@ function adbConnect(host, port) {
 
 function adbDisconnect(target) {
   return new Promise((resolve) => {
-    execFile('adb', ['disconnect', target], { timeout: 10000 }, (err, stdout, stderr) => {
+    execFile(resolveAdb(), ['disconnect', target], { timeout: 10000 }, (err, stdout, stderr) => {
       resolve(`${stdout || ''}${stderr || ''}`.trim());
     });
   });
@@ -224,7 +269,7 @@ function adbShell(serial, shellCmd, opts, cb) {
   const args = [];
   if (serial) args.push('-s', serial);
   args.push('shell', shellCmd);
-  return execFile('adb', args, opts, cb);
+  return execFile(resolveAdb(), args, opts, cb);
 }
 
 /* ================================================================== */

@@ -208,7 +208,6 @@ async function fetchDebianPackages(arch) {
 
 async function installFromDebian() {
   const { map, mirror } = await fetchDebianPackages(ARCH);
-
   const need = [
     'adb',
     'android-libbase',
@@ -258,6 +257,16 @@ async function installFromDebian() {
   const libDst = path.join(DEST, 'lib');
   fs.mkdirSync(binDir, { recursive: true });
   fs.mkdirSync(libDst, { recursive: true });
+
+  // 显式放开目录权限。
+  // 容器内 umask 可能是 022/077，mkdir 出来的目录会是 750/700，
+  // 非 root 用户（uid 65534）无法进入，spawn('adb') 就会报
+  // ENOENT（文件明明存在）。这里不依赖 umask，显式设为 755。
+  for (const d of [DEST, binDir, libDst]) {
+    try { fs.chmodSync(d, 0o755); } catch (e) {
+      console.warn(`  chmod ${d} 失败: ${e.message}`);
+    }
+  }
 
   // 1) 合并所有包的 usr/lib/
   //    dereference:true —— 把 .so.1 -> .so.1.1.0 这类符号链接解析为真实文件，
