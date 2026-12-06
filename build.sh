@@ -65,7 +65,15 @@ while [[ $# -gt 0 ]]; do
 done
 
 echo "==> 构建镜像 ${IMAGE_NAME}:${IMAGE_TAG}"
-docker build -t "${IMAGE_NAME}:${IMAGE_TAG}" .
+# --progress=plain 输出完整构建日志，便于定位失败步骤
+if ! docker build --progress=plain -t "${IMAGE_NAME}:${IMAGE_TAG}" . ; then
+  echo "" >&2
+  echo "==> 构建失败。以上日志中请重点关注：" >&2
+  echo "    - [install-adb] 开头的行（adb 安装与自检）" >&2
+  echo "    - 'adb 安装诊断' 段落（会列出各路径权限）" >&2
+  echo "    - chmod / Operation not permitted 等权限错误" >&2
+  exit 1
+fi
 
 if [[ "$DO_RUN" != "1" ]]; then
   echo "==> 构建完成。用 './build.sh --run' 启动。"

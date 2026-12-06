@@ -36,6 +36,16 @@ RUN set -eux; \
       --dest /opt/android-platform-tools; \
     rm -f /tmp/install-adb.js; \
     chmod -R a+rX /opt/android-platform-tools || true
+# 上一层的自检若失败，这里保留产物并再次打印诊断，便于排查
+RUN set -eux; \
+    if [ ! -x /opt/android-platform-tools/bin/adb ]; then \
+      echo "=== adb 安装诊断 ==="; \
+      ls -la /opt/android-platform-tools 2>/dev/null || echo "  /opt/android-platform-tools 不存在"; \
+      ls -la /opt/android-platform-tools/bin 2>/dev/null || echo "  bin 目录不存在"; \
+      find /opt/android-platform-tools -maxdepth 3 2>/dev/null | head -40; \
+      exit 1; \
+    fi; \
+    echo "adb 就位: $(ls -l /opt/android-platform-tools/bin/adb)"
 
 # ---------- 时区（Node Intl 内置，无需 tzdata）----------
 ENV TZ=Asia/Shanghai
