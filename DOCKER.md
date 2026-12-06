@@ -199,6 +199,27 @@ E: List directory /var/lib/apt/lists/partial is missing. - Acquire (1: Operation
 - Docker **跑在容器里**（嵌套容器），uid 映射导致 root 无法写宿主机 owned 目录
 - 宿主机 `/var/lib/apt/lists/partial` 权限为 `700` 且属主与容器内 root 不匹配
 
+#### DroidSpaces 环境的具体成因
+
+DroidSpaces 让完整 Debian 用户空间与 Android 共用内核，容器内 root 会映射到宿主侧的
+`nobody`(uid 65534)。而 apt 的工作目录属主与权限是：
+
+```
+srwxr-xr-x  nobody nogroup  /var/lib/apt/lists
+drwx------  nobody nogroup  /var/lib/apt/lists/partial    ← 700
+```
+
+映射后容器内 root 与该目录的属主判定不一致，apt 既无法创建 `partial`，
+也无法获取 `lists/lock`：
+
+```
+E: 无法打开锁文件 /var/lib/apt/lists/lock - open (13: 权限不够)
+E: 无法对目录 /var/lib/apt/lists/ 加锁
+```
+
+**这与是否在容器内无关**——在 DroidSpaces 里直接跑 `apt-get update` 同样失败。
+因此本项目采用不依赖 apt 的安装方式。
+
 **本项目的解决方案**：**完全不使用 apt**。
 
 `scripts/install-adb.js` 在构建期直接从 Debian 仓库拉取 `.deb` 包并用 Node 解包，
