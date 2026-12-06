@@ -31,7 +31,9 @@ services:
 
     volumes:
       # 持久化：认证凭证与设备清单
-      - ./data:/app/data
+      # 容器以 uid 65534 运行，挂载目录需对该 uid 可写。
+      # 用 named volume 由 Docker 自动管理权限，最省心。
+      - sms-viewer-data:/app/data
 
     # 若改用 bridge 网络，把上面 network_mode 注释掉，启用下面这段
     # ports:
@@ -49,3 +51,7 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+
+volumes:
+  sms-viewer-data:
+    name: sms-viewer-data

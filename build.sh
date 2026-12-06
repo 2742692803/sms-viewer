@@ -73,6 +73,8 @@ if [[ "$DO_RUN" != "1" ]]; then
 fi
 
 mkdir -p "$DATA_DIR"
+# 容器以 uid 65534 运行，bind mount 的目录需对该 uid 可写
+chmod 777 "$DATA_DIR" 2>/dev/null || true
 
 echo "==> 停止旧容器（若有）"
 docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true

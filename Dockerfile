@@ -1,17 +1,24 @@
 # ===================================================================
 #  SMS Viewer · Docker 镜像
 #
-#  关键设计：不使用 apt 安装 adb。
+#  两处关键设计，都是为兼容 DroidSpaces 等 uid 映射受限的环境：
 #
-#  原因：部分宿主环境（Android/Termux、只读根文件系统、嵌套容器）
-#  会让 apt 无法写入 /var/lib/apt/lists/partial，构建直接失败：
-#    E: List directory /var/lib/apt/lists/partial is missing.
+#  1) 不使用 apt 安装 adb
+#     DroidSpaces 中容器 root 映射到宿主 nobody(65534)，而
+#     /var/lib/apt/lists/partial 为 nobody:nogroup 700，
+#     apt 既无法创建 partial 也无法获取 lists/lock：
+#       E: List directory /var/lib/apt/lists/partial is missing.
+#     改为构建期直接从 Debian 仓库取 .deb 并解包（scripts/install-adb.js），
+#     只依赖 Node 与 tar。
 #
-#  替代方案：构建期用 Node 脚本直接从 Debian 仓库取 .deb 并解包，
-#  得到架构原生的 adb 及其全部 .so 依赖。只需 Node 与 tar，
-#  不碰 apt，也不依赖 unzip / python3 / dpkg。
+#  2) 不在构建期创建用户
+#     useradd 需要写 /etc/passwd 并锁 /etc/.pwd.lock（nobody:nogroup 600），
+#     在同样的映射下报：
+#       useradd: cannot lock /etc/passwd; try again later.
+#     改为直接使用 Debian 基础镜像自带的 nobody 用户（uid 65534），
+#     与 DroidSpaces 的映射目标一致，反而最契合。
 #
-#  时区同样不装 tzdata —— Node 的 Intl 自带完整时区数据库。
+#  时区不装 tzdata —— Node 的 Intl 自带完整时区数据库。
 # ===================================================================
 FROM node:20-bookworm-slim
 
@@ -27,10 +34,8 @@ RUN set -eux; \
     node /tmp/install-adb.js \
       --arch "$(dpkg --print-architecture)" \
       --dest /opt/android-platform-tools; \
-    rm -f /tmp/install-adb.js
-
-# PATH 由 entrypoint 从 env.sh 加载（LD_LIBRARY_PATH 依架构而定）
-ENV PATH="/opt/android-platform-tools/bin:${PATH}"
+    rm -f /tmp/install-adb.js; \
+    chmod -R a+rX /opt/android-platform-tools
 
 # ---------- 时区（Node Intl 内置，无需 tzdata）----------
 ENV TZ=Asia/Shanghai
@@ -38,17 +43,22 @@ ENV TZ=Asia/Shanghai
 # ---------- 项目代码 ----------
 COPY server.js index.html docker-entrypoint.sh ./
 
-# ---------- 运行用户 ----------
-RUN useradd -m -u 1000 smsviewer \
-    && mkdir -p /app/data \
-    && chown -R smsviewer:smsviewer /app \
-    && chmod 755 /app/docker-entrypoint.sh
-USER smsviewer
+# ---------- 数据目录 ----------
+# 使用基础镜像自带的 nobody 用户，不执行 useradd（避免 /etc 写入失败）。
+# 直接用数字 uid:gid，Docker 无需查 /etc/passwd，也不受 nologin shell 影响。
+# uid 65534 正是 DroidSpaces 的 uid 映射目标，天然契合。
+RUN mkdir -p /app/data \
+    && chmod 777 /app/data \
+    && chmod 755 /app/docker-entrypoint.sh \
+    && chmod 644 /app/server.js /app/index.html
+USER 65534:65534
 
 ENV PORT=3000 \
     HOST=0.0.0.0 \
     DATA_DIR=/app/data \
-    ADB_WAIT_SECONDS=120
+    ADB_WAIT_SECONDS=120 \
+    HOME=/tmp \
+    PATH="/opt/android-platform-tools/bin:${PATH}"
 
 EXPOSE 3000
 
