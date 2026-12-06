@@ -277,7 +277,8 @@ async function installFromDebian() {
   if (!adbReal) throw new Error('未找到 adb 可执行文件');
 
   fs.copyFileSync(adbReal, path.join(binDir, 'adb'));
-  fs.chmodSync(path.join(binDir, 'adb'), 0o755);
+  // chmod 在受限环境（uid 映射）下可能失败，权限不对不影响功能
+  try { fs.chmodSync(path.join(binDir, 'adb'), 0o755); } catch (_) {}
 
   // 3) 收集共享库并修正权限
   //    Debian 包内 libfoo.so.1 通常是指向 libfoo.so.1.1.0 的符号链接。
@@ -286,6 +287,7 @@ async function installFromDebian() {
   const soFiles = walk(libDst).filter(f => /\.so(\.\d+)*$/.test(f));
   let derefCount = 0;
   for (const f of soFiles) {
+    // (a) 解引用符号链接：失败则跳过该文件（必须成功，否则 adb 无法加载）
     try {
       const st = fs.lstatSync(f);
       if (st.isSymbolicLink()) {
@@ -295,10 +297,12 @@ async function installFromDebian() {
         fs.writeFileSync(f, content);
         derefCount++;
       }
-      fs.chmodSync(f, 0o755);
     } catch (e) {
       console.warn(`  跳过 ${path.basename(f)}: ${e.message}`);
+      continue;
     }
+    // (b) chmod：仅影响权限，加载库不需要执行位；受限环境下失败可忽略
+    try { fs.chmodSync(f, 0o755); } catch (_) {}
   }
   console.log(`  收集共享库 ${soFiles.length} 个（解引用符号链接 ${derefCount} 个）`);
 
@@ -400,7 +404,8 @@ function extractZip(buf, outDir) {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       const content = method === 0 ? data : zlib.inflateRawSync(data);
       fs.writeFileSync(target, content);
-      fs.chmodSync(target, 0o755);
+      // 受限环境（uid 映射）下 chmod 可能失败，不影响功能
+      try { fs.chmodSync(target, 0o755); } catch (_) {}
     }
     off += 46 + nameLen + extraLen + commentLen;
   }

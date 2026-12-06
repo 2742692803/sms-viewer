@@ -35,22 +35,29 @@ RUN set -eux; \
       --arch "$(dpkg --print-architecture)" \
       --dest /opt/android-platform-tools; \
     rm -f /tmp/install-adb.js; \
-    chmod -R a+rX /opt/android-platform-tools
+    chmod -R a+rX /opt/android-platform-tools || true
 
 # ---------- 时区（Node Intl 内置，无需 tzdata）----------
 ENV TZ=Asia/Shanghai
 
 # ---------- 项目代码 ----------
+# 权限依赖宿主机源文件：COPY 会保留源文件的权限位。
+#   server.js / index.html   需 644（可读）
+#   docker-entrypoint.sh     需 755（需可执行）
+#   scripts/install-adb.js   需可读
+# 这些在宿主机仓库中已设好权限，因此这里不再 chmod ——
+# DroidSpaces 下对 COPY 进来的文件执行 chmod 会报
+# "Operation not permitted"（文件属主与映射 uid 不匹配）。
 COPY server.js index.html docker-entrypoint.sh ./
+COPY scripts/install-adb.js scripts/install-adb.js
 
 # ---------- 数据目录 ----------
 # 使用基础镜像自带的 nobody 用户，不执行 useradd（避免 /etc 写入失败）。
 # 直接用数字 uid:gid，Docker 无需查 /etc/passwd，也不受 nologin shell 影响。
 # uid 65534 正是 DroidSpaces 的 uid 映射目标，天然契合。
+# chmod 只作用于本层新建的目录（属主即执行进程 uid，可正常修改）。
 RUN mkdir -p /app/data \
-    && chmod 777 /app/data \
-    && chmod 755 /app/docker-entrypoint.sh \
-    && chmod 644 /app/server.js /app/index.html
+    && chmod 777 /app/data
 USER 65534:65534
 
 ENV PORT=3000 \
