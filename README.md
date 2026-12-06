@@ -48,7 +48,7 @@ adb tcpip 5555
 |------|--------|------|
 | `PORT` | `3000` | 监听端口 |
 | `HOST` | `0.0.0.0` | 监听地址。设为 `127.0.0.1` 则仅本机可访问 |
-| `DATA_DIR` | 项目目录 | 凭证与设备清单存放位置，容器化时指向挂载卷 |
+| `DATA_DIR` | 项目目录 | 凭证与设备清单存放位置 |
 | `ADB_DEVICE` | 空 | 预置一个 TCP 设备，格式 `IP:端口` |
 
 示例：
@@ -58,28 +58,36 @@ PORT=8080 HOST=127.0.0.1 node server.js
 ADB_DEVICE=192.168.1.50:5555 node server.js
 ```
 
-## Docker 部署
+## 开机自启动
+
+用 systemd 托管：
 
 ```bash
-./build.sh --run --host      # 构建并启动（host 网络，adb 可直连设备）
+sudo tee /etc/systemd/system/sms-viewer.service > /dev/null <<'EOF'
+[Unit]
+Description=SMS Viewer
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/sms-viewer
+ExecStart=/usr/bin/node /opt/sms-viewer/server.js
+Restart=always
+RestartSec=3
+Environment=PORT=3000
+Environment=HOST=0.0.0.0
+Environment=DATA_DIR=/opt/sms-viewer
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now sms-viewer
 ```
 
-或使用 Compose：
-
-```bash
-docker compose up -d --build
-```
-
-镜像基于 `node:20-bookworm-slim`，内置 `adb`，无需额外依赖。
-
-**容器内 adb 连接设备的三种方案**（host 网络 / bridge + IP / 挂载 USB）详见 [DOCKER.md](DOCKER.md)。
-
-### 开机自启动
-
-容器已配置 `restart: unless-stopped`，Docker 守护进程默认开机自启。
-
-但要真正做到「开机就能用」，还需处理设备就绪时序——宿主机 adb server 通常不是常驻服务，模拟器/真机也可能晚于容器启动。
-完整方案（宿主机 adb 服务单元、entrypoint 等待设备、systemd 托管 Compose）见 [AUTOSTART.md](AUTOSTART.md)。
+若要真正做到「开机就能用」，还需处理设备就绪时序——宿主机 adb server 通常不是常驻服务。
+完整方案见 [AUTOSTART.md](AUTOSTART.md)。
 
 ## 多设备管理
 
@@ -144,12 +152,8 @@ docker compose up -d --build
 sms-viewer/
 ├── server.js      # 后端：认证、设备管理、adb 查询
 ├── index.html     # 前端：登录 / 连接设备 / 短信列表
-├── Dockerfile     # 镜像构建
-├── docker-compose.yml
-├── build.sh       # 构建与启动脚本
-├── docker-entrypoint.sh  # 容器入口：等待设备就绪
-├── DOCKER.md      # 容器化与 adb 连接详解
 ├── AUTOSTART.md   # 开机自启动完整方案
+├── DEPLOY.md      # 部署指南
 ├── .gitignore
 └── README.md
 ```

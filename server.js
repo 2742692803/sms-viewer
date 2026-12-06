@@ -21,7 +21,7 @@ const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 const PRESET_DEVICE = process.env.ADB_DEVICE || '';
 const WEB_ROOT = __dirname;
-// 数据目录：容器化时可用 DATA_DIR 指向挂载卷，保证凭证与设备清单持久化
+// 数据目录：可用 DATA_DIR 单独存放，保证凭证与设备清单可持久化到别处
 const DATA_DIR = process.env.DATA_DIR || WEB_ROOT;
 
 const AUTH_FILE = path.join(DATA_DIR, '.auth.json');
@@ -73,7 +73,7 @@ function saveAuth(rec) {
   try { fs.chmodSync(AUTH_FILE, 0o600); } catch (_) {}
 }
 
-// 确保数据目录存在（容器挂载卷时目录可能为空）
+// 确保数据目录存在（首次运行时目录可能尚未创建）
 try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (_) {}
 
 let AUTH = loadAuth();
@@ -183,18 +183,18 @@ function findStored(serial) {
 /**
  * 定位 adb 可执行文件。
  *
- * 直接 execFile('adb') 依赖 process.env.PATH，在容器化环境里容易出问题：
- *   - PATH 未包含 /opt/android-platform-tools/bin
- *   - 目录权限不足导致非 root 用户无法进入（表现为 spawn ENOENT，
+ * 直接 execFile('adb') 依赖 process.env.PATH，容易出问题：
+ *   - PATH 未包含 adb 所在目录
+ *   - 目录权限不足导致无法进入（表现为 spawn ENOENT，
  *     尽管文件确实存在）
  * 因此这里显式探测常见安装位置，返回绝对路径。
  */
 const ADB_CANDIDATES = [
   process.env.ADB_PATH,
-  '/opt/android-platform-tools/bin/adb',
   '/usr/local/bin/adb',
   '/usr/bin/adb',
   '/opt/android-sdk/platform-tools/adb',
+  '/opt/android-platform-tools/bin/adb',
   path.join(os.homedir() || '/tmp', 'Android/Sdk/platform-tools/adb')
 ].filter(Boolean);
 

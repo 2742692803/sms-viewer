@@ -4,9 +4,8 @@
 # 本地设备清单（含内网 IP），不随仓库分发
 .devices.json
 
-# Docker
+# 运行时数据目录
 data/
-docker-compose.override.yml
 
 # 依赖
 node_modules/
