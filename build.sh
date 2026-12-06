@@ -11,6 +11,40 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
+# ---------- 前置检查：Docker 可用性 ----------
+if ! command -v docker >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+[错误] 未找到 docker 命令。
+  请先安装 Docker Engine：
+    https://docs.docker.com/engine/install/
+EOF
+  exit 1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "[错误] 无法连接 Docker 守护进程。" >&2
+  echo "" >&2
+  # 常见原因 1：权限不足
+  if [ -S /var/run/docker.sock ] && ! docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
+    echo "  原因：当前用户无权访问 Docker socket" >&2
+    echo "  socket 权限: $(stat -c '%U:%G (%a)' /var/run/docker.sock 2>/dev/null || echo '未知')" >&2
+    echo "  当前用户组: $(id -Gn)" >&2
+    echo "" >&2
+    echo "  解决办法（择一）：" >&2
+    echo "    1) 把当前用户加入 docker 组后重新登录：" >&2
+    echo "         sudo usermod -aG docker \$USER && newgrp docker" >&2
+    echo "    2) 直接用 sudo 运行本脚本：" >&2
+    echo "         sudo ./build.sh --run --host" >&2
+    echo "    3) 改用免 Docker 部署（推荐，无需任何权限）：" >&2
+    echo "         node server.js" >&2
+    echo "         详见 DEPLOY.md 第二节" >&2
+  else
+    echo "  原因：Docker 守护进程可能未运行，尝试：" >&2
+    echo "         sudo systemctl start docker" >&2
+  fi
+  exit 1
+fi
+
 IMAGE_NAME="${IMAGE_NAME:-sms-viewer}"
 IMAGE_TAG="${IMAGE_TAG:-latest}"
 PORT="${PORT:-3000}"

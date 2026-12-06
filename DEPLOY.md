@@ -281,6 +281,52 @@ tar czf smsviewer-backup.tgz .auth.json .devices.json
 
 ## 八、常见问题
 
+### `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock`
+
+当前用户无权访问 Docker socket。这是最常见的 Docker 使用问题。
+
+**诊断**：
+
+```bash
+ls -l /var/run/docker.sock        # 属主属组与权限
+id                               # 你的组列表
+getent group docker              # docker 组是否存在
+```
+
+**标准 Docker 的正常状态**应该是：
+
+```
+srw-rw---- 1 root docker  /var/run/docker.sock
+```
+
+如果显示成 `nobody:nogroup`，说明 socket 属组被改过（或由容器环境挂载而来）。
+
+**解决办法（择一）**：
+
+```bash
+# ① 把用户加入 docker 组（推荐，需重新登录生效）
+sudo usermod -aG docker $USER
+newgrp docker          # 或注销后重新登录
+./build.sh --run --host
+
+# ② 直接用 sudo
+sudo ./build.sh --run --host
+
+# ③ 改用 sudo chmod 放开权限（安全性较低，不推荐）
+sudo chmod 666 /var/run/docker.sock
+```
+
+> ⚠️ 加入 `docker` 组等同于授予 root 等价权限（可挂载宿主机任意路径）。
+> 仅在可信机器上这样做。
+
+**④ 不想折腾 Docker？直接裸机跑**（零权限要求）：
+
+```bash
+node server.js
+```
+
+本项目零依赖，不需要 Docker 也能完整运行。参见 [DEPLOY.md 第二节](#二方式-b裸机--systemd)。
+
 ### 打开页面提示「查询失败：adb 未找到」
 
 ```bash
