@@ -40,6 +40,10 @@ function arg(name, dflt) {
 
 const ARCH = arg('--arch', 'amd64');
 const DEST = arg('--dest', '/opt/android-platform-tools');
+// Debian 套件。默认 trixie(13)，但其 adb 依赖 glibc ≥ 2.38，
+// 而 node:20-bookworm-slim 的 glibc 仅 2.36 —— 版本不匹配时
+// 动态链接器会因缺少符号而让 spawn 报 ENOENT。
+// 因此 Dockerfile 会依据镜像实际 glibc 版本选择合适的套件。
 const SUITE = arg('--suite', 'trixie');
 
 /* ------------------------------------------------------------------ */
@@ -350,10 +354,12 @@ function selfTest(binDir, libPaths) {
   console.log('[install-adb] 自检：执行 adb version ...');
   let out = '';
   let ok = false;
+  let err = null;
   try {
     out = execFileSync(adb, ['version'], { env, timeout: 20000, encoding: 'utf8' });
     ok = true;
   } catch (e) {
+    err = e;
     console.error('[install-adb] 自检失败：' + e.message);
     if (e.stderr) console.error('[install-adb] stderr: ' + e.stderr);
   }
@@ -369,11 +375,50 @@ function selfTest(binDir, libPaths) {
         console.error(`[install-adb]   ${p}: ${e.code || e.message}`);
       }
     }
+
+    // 最常见原因：glibc 版本不匹配
+    // adb 需要比系统更高的 glibc 时，动态链接器找不到符号，
+    // 表现是 ENOENT（而非明确的版本错误）。
+    const glibc = (process.env.GNU_LIBC_VERSION || '').trim();
+    if (glibc) {
+      const need = readNeededGlibc(adb);
+      console.error(`[install-adb] 系统 glibc: ${glibc}`);
+      if (need.length) console.error(`[install-adb] adb 需要: GLIBC_${need.join(', GLIBC_')}`);
+      const sysMinor = parseInt(glibc.split('.').pop(), 10) || 0;
+      const tooNew = need
+        .map(v => parseInt(v.replace(/[^0-9.]/g, ''), 10))
+        .filter(v => v > 2 || (v === 2 && 0))
+        .find(v => v > 0 && (v > 2 || sysMinor < 38) && need.some(n => {
+          const parts = n.split('.').map(Number);
+          return parts[0] > 2 || (parts[0] === 2 && parts[1] > sysMinor);
+        }));
+      if (tooNew) {
+        console.error('[install-adb] ★ 疑似 glibc 版本不匹配！');
+        console.error(`[install-adb]   本镜像 glibc ${glibc}，但 adb 需要 ${need.join(', ')}`);
+        console.error('[install-adb]   请改用 --suite bookworm（对应 Debian 12 / glibc 2.36）');
+      }
+    }
     throw new Error('adb 自检未通过，安装的 adb 无法执行');
   }
 
   const line = (out.split('\n')[0] || '').trim();
   console.log(`[install-adb] 自检通过: ${line}`);
+  return out;
+}
+
+/** 读取二进制需要的 GLIBC 符号版本 */
+function readNeededGlibc(binPath) {
+  const out = [];
+  try {
+    const buf = fs.readFileSync(binPath);
+    const re = /GLIBC_(\d+\.\d+)/g;
+    const seen = new Set();
+    let m;
+    while ((m = re.exec(buf.toString('latin1'))) !== null) {
+      if (!seen.has(m[1])) { seen.add(m[1]); out.push(m[1]); }
+    }
+    out.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  } catch (_) { /* 忽略 */ }
   return out;
 }
 

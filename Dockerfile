@@ -29,10 +29,22 @@ LABEL org.opencontainers.image.title="SMS Viewer" \
 WORKDIR /app
 
 # ---------- adb 安装（不依赖 apt）----------
+#
+# 套件必须与基础镜像的 glibc 版本匹配：
+#   Debian 13 (trixie) 的 adb 依赖 glibc ≥ 2.38
+#   Debian 12 (bookworm) 的 adb 依赖 glibc ≥ 2.34
+# node:20-bookworm-slim 的 glibc 为 2.36 → 用 bookworm
+# 两者不匹配时，动态链接器因缺少符号会让 spawn('adb') 报 ENOENT。
+#
+# 下面的写法让镜像自行判断：glibc ≥ 2.38 用 trixie，否则用 bookworm。
 COPY scripts/install-adb.js /tmp/install-adb.js
 RUN set -eux; \
+    GLIBC_MINOR="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/.*\.\([0-9]*\)$/\1/' || echo 0)"; \
+    if [ "${GLIBC_MINOR:-0}" -ge 38 ]; then SUITE=trixie; else SUITE=bookworm; fi; \
+    echo "glibc minor=${GLIBC_MINOR}, 使用 Debian 套件 ${SUITE}"; \
     node /tmp/install-adb.js \
       --arch "$(dpkg --print-architecture)" \
+      --suite "$SUITE" \
       --dest /opt/android-platform-tools; \
     rm -f /tmp/install-adb.js; \
     chmod -R a+rX /opt/android-platform-tools || true
