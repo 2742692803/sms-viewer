@@ -21,21 +21,24 @@ ENV TZ=Asia/Shanghai
 
 # 项目代码（仅运行时必需文件，其余由 .dockerignore 排除）
 WORKDIR /app
-COPY server.js index.html ./
+COPY server.js index.html docker-entrypoint.sh ./
 
 # 运行用户
 RUN useradd -m -u 1000 smsviewer \
     && mkdir -p /app/data \
-    && chown -R smsviewer:smsviewer /app
+    && chown -R smsviewer:smsviewer /app \
+    && chmod 755 /app/docker-entrypoint.sh
 USER smsviewer
 
 ENV PORT=3000 \
     HOST=0.0.0.0 \
-    DATA_DIR=/app/data
+    DATA_DIR=/app/data \
+    ADB_WAIT_SECONDS=120
 
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD node -e "require('http').get('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/auth/status',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
 
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["node", "server.js"]

@@ -74,6 +74,13 @@ docker compose up -d --build
 
 **容器内 adb 连接设备的三种方案**（host 网络 / bridge + IP / 挂载 USB）详见 [DOCKER.md](DOCKER.md)。
 
+### 开机自启动
+
+容器已配置 `restart: unless-stopped`，Docker 守护进程默认开机自启。
+
+但要真正做到「开机就能用」，还需处理设备就绪时序——宿主机 adb server 通常不是常驻服务，模拟器/真机也可能晚于容器启动。
+完整方案（宿主机 adb 服务单元、entrypoint 等待设备、systemd 托管 Compose）见 [AUTOSTART.md](AUTOSTART.md)。
+
 ## 多设备管理
 
 - **本地设备**（USB / 模拟器）：由 `adb devices` 自动发现，只读展示
@@ -140,7 +147,9 @@ sms-viewer/
 ├── Dockerfile     # 镜像构建
 ├── docker-compose.yml
 ├── build.sh       # 构建与启动脚本
+├── docker-entrypoint.sh  # 容器入口：等待设备就绪
 ├── DOCKER.md      # 容器化与 adb 连接详解
+├── AUTOSTART.md   # 开机自启动完整方案
 ├── .gitignore
 └── README.md
 ```

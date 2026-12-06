@@ -26,6 +26,8 @@ services:
       - PORT=3000
       - HOST=0.0.0.0
       - DATA_DIR=/app/data
+      # 开机时等待设备就绪的最长秒数（0 表示不等，立即启动）
+      - ADB_WAIT_SECONDS=180
 
     volumes:
       # 持久化：认证凭证与设备清单
