@@ -160,6 +160,13 @@ ADB_DEVICE=192.168.1.50:5555 node server.js
 sms-viewer/
 ├── server.js      # 后端：认证、设备管理、adb 查询
 ├── index.html     # 前端：登录 / 连接设备 / 短信列表
+├── module/        # 安卓模块版源码（Magisk / KernelSU）
+│   ├── module.prop
+│   ├── customize.sh     # 模块安装脚本
+│   ├── service.sh       # 开机自启钩子
+│   ├── bin/             # 请求处理器与服务启停
+│   ├── lib/core.sh      # HTTP/认证/短信解析
+│   └── web/index.html   # 模块版前端
 ├── DEPLOY.md      # 部署指南
 ├── LICENSE        # MIT
 ├── .gitignore

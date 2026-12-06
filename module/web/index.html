@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>短信查看器 · SMS Viewer</title>
+<style>
+  :root {
+    --bg: #f5f6fa; --card: #fff; --border: #e2e5ee;
+    --text: #24292f; --muted: #6b7280; --accent: #2563eb;
+    --accent-soft: #eff6ff; --warn: #b45309;
+    --danger: #b91c1c; --ok: #15803d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); }
+  .hidden { display: none !important; }
+
+  #loginView { min-height: 100vh; display: flex; align-items: center;
+               justify-content: center; padding: 24px; }
+  .loginCard { background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+               padding: 32px; width: 100%; max-width: 380px;
+               box-shadow: 0 10px 30px rgba(15,23,42,.06); }
+  .loginCard h1 { font-size: 20px; margin-bottom: 6px; }
+  .loginCard p.sub { color: var(--muted); font-size: 13px; margin-bottom: 22px; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field input { width: 100%; }
+  input[type=password], input[type=text], select {
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 14px; background: var(--card); outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  .btnFull { width: 100%; padding: 11px; font-size: 15px; }
+  .loginMsg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .loginMsg.err { color: var(--danger); }
+  .loginMsg.ok { color: var(--ok); }
+
+  header { background: var(--card); border-bottom: 1px solid var(--border);
+           padding: 14px 24px; display: flex; align-items: center;
+           gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin-right: auto; }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 24px; }
+  .controls input[type=text] { min-width: 200px; flex: 1; max-width: 320px; }
+  button { padding: 8px 16px; border: none; border-radius: 8px; font-size: 14px;
+           cursor: pointer; background: var(--accent); color: #fff; }
+  button.secondary { background: #e5e7eb; color: var(--text); }
+  button.dangerBtn { background: #fee2e2; color: var(--danger); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #status { font-size: 13px; color: var(--muted); }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--danger); }
+  main { padding: 0 16px 40px; }
+  .summary { font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
+  .tableWrap { background: var(--card); border: 1px solid var(--border);
+               border-radius: 12px; overflow: auto; max-height: 72vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  thead th { position: sticky; top: 0; background: #fafafc; text-align: left;
+             padding: 10px 14px; border-bottom: 1px solid var(--border);
+             color: var(--muted); font-weight: 600; white-space: nowrap; z-index: 1; }
+  tbody td { padding: 10px 14px; border-bottom: 1px solid #eef0f5; vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #fafbff; }
+  td.id { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  td.addr { min-width: 110px; max-width: 160px; word-break: break-all; font-weight: 500; }
+  td.body { min-width: 280px; word-break: break-all; line-height: 1.5; }
+  td.time { white-space: nowrap; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px;
+           margin-left: 6px; vertical-align: middle; }
+  .badge.unread { background: #fef3c7; color: var(--warn); }
+  td.addr .badge { background: var(--accent-soft); color: var(--accent); }
+  .empty { padding: 48px; text-align: center; color: var(--muted); }
+  #error { display: none; background: #fef2f2; color: var(--danger); border: 1px solid #fecaca;
+           border-radius: 8px; padding: 10px 14px; margin: 0 16px 12px; font-size: 13px;
+           white-space: pre-wrap; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+
+  .modalMask { position: fixed; inset: 0; background: rgba(15,23,42,.45);
+               display: flex; align-items: center; justify-content: center;
+               padding: 20px; z-index: 50; }
+  .modal { background: var(--card); border-radius: 14px; padding: 26px;
+           width: 100%; max-width: 400px; box-shadow: 0 20px 50px rgba(15,23,42,.2); }
+  .modal h2 { font-size: 17px; margin-bottom: 18px; }
+  .modalActions { display: flex; gap: 10px; margin-top: 20px; }
+  .modalActions button { flex: 1; }
+  .pwMsg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .pwMsg.err { color: var(--danger); }
+  .pwMsg.ok { color: var(--ok); }
+  @media (max-width: 640px) {
+    header { padding: 10px 12px; }
+    .controls { padding: 10px 12px; }
+    main { padding: 0 8px 30px; }
+    td.id { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="loginView">
+  <div class="loginCard">
+    <h1>📱 短信查看器</h1>
+    <p class="sub">请输入访问密码</p>
+    <form id="loginForm" autocomplete="off">
+      <div class="field">
+        <label for="loginPassword">密码</label>
+        <input id="loginPassword" type="password" placeholder="请输入密码"
+               autocomplete="current-password" autofocus>
+      </div>
+      <button id="loginBtn" class="btnFull" type="submit">登 录</button>
+      <div id="loginMsg" class="loginMsg"></div>
+    </form>
+  </div>
+</div>
+
+<div id="appView" class="hidden">
+  <header>
+    <h1>📱 短信查看器</h1>
+    <span id="status">就绪</span>
+    <button id="changePwBtn" class="secondary">🔑 密码</button>
+    <button id="logoutBtn" class="dangerBtn">退出</button>
+  </header>
+
+  <div class="controls">
+    <button id="refreshBtn" class="secondary">🔄</button>
+    <input id="keyword" type="text" placeholder="搜索：验证码 / 号码">
+    <select id="filter">
+      <option value="all">全部</option>
+      <option value="inbox">收件箱</option>
+      <option value="unread">未读</option>
+    </select>
+    <select id="limit">
+      <option value="50">50 条</option>
+      <option value="100" selected>100 条</option>
+      <option value="300">300 条</option>
+      <option value="1000">1000 条</option>
+    </select>
+    <button id="searchBtn">🔍 查询</button>
+  </div>
+
+  <div id="error"></div>
+  <main>
+    <div class="summary" id="summary"></div>
+    <div class="tableWrap">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>发件人</th><th>短信内容</th><th>时间</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </main>
+  <div class="foot">本地 root 模块 · 数据不出设备</div>
+</div>
+
+<div id="pwModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>修改密码</h2>
+    <form id="pwForm" autocomplete="off">
+      <div class="field">
+        <label for="oldPw">当前密码</label>
+        <input id="oldPw" type="password" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="newPw">新密码（至少 6 位）</label>
+        <input id="newPw" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="newPw2">确认新密码</label>
+        <input id="newPw2" type="password" autocomplete="new-password">
+      </div>
+      <div id="pwMsg" class="pwMsg"></div>
+      <div class="modalActions">
+        <button type="button" id="pwCancel" class="secondary">取消</button>
+        <button type="submit" id="pwSubmit">确认</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+function fmtDate(ms) {
+  if (!ms) return '';
+  const d = new Date(Number(ms));
+  if (isNaN(d.getTime())) return ms;
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ` +
+         `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts || {}));
+  let data = null;
+  try { data = await r.json(); } catch (_) { data = { ok:false, error:'响应解析失败' }; }
+  if (r.status === 401 && path !== '/api/login') {
+    showLogin();
+    throw new Error(data.error || '未登录');
+  }
+  return { status: r.status, data };
+}
+
+function showLogin() {
+  $('appView').classList.add('hidden');
+  $('loginView').classList.remove('hidden');
+  $('loginPassword').value = '';
+  setTimeout(() => $('loginPassword').focus(), 50);
+}
+
+function showApp() {
+  $('loginView').classList.add('hidden');
+  $('appView').classList.remove('hidden');
+  checkDevice();
+}
+
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('loginPassword').value;
+  const msg = $('loginMsg'), btn = $('loginBtn');
+  if (!pw) { msg.className='loginMsg err'; msg.textContent='请输入密码'; return; }
+  btn.disabled = true; msg.className='loginMsg'; msg.textContent='登录中…';
+  try {
+    const { data } = await api('/api/login', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ password: pw })
+    });
+    if (!data.ok) { msg.className='loginMsg err'; msg.textContent=data.error||'登录失败'; return; }
+    msg.className='loginMsg ok'; msg.textContent='登录成功';
+    showApp();
+  } catch (err) {
+    msg.className='loginMsg err'; msg.textContent = err.message || '网络错误';
+  } finally { btn.disabled = false; }
+});
+
+$('logoutBtn').addEventListener('click', async () => {
+  try { await api('/api/logout', { method:'POST' }); } catch (_) {}
+  showLogin();
+});
+
+function openPwModal() {
+  $('oldPw').value=''; $('newPw').value=''; $('newPw2').value='';
+  $('pwMsg').textContent=''; $('pwMsg').className='pwMsg';
+  $('pwModal').classList.remove('hidden');
+  setTimeout(() => $('oldPw').focus(), 50);
+}
+function closePwModal() { $('pwModal').classList.add('hidden'); }
+$('changePwBtn').addEventListener('click', openPwModal);
+$('pwCancel').addEventListener('click', closePwModal);
+$('pwModal').addEventListener('click', e => { if (e.target === $('pwModal')) closePwModal(); });
+
+$('pwForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const oldPassword = $('oldPw').value;
+  const newPassword = $('newPw').value;
+  const confirm = $('newPw2').value;
+  const msg = $('pwMsg'), btn = $('pwSubmit');
+  const fail = t => { msg.className='pwMsg err'; msg.textContent=t; };
+
+  if (!oldPassword) return fail('请输入当前密码');
+  if (newPassword.length < 6) return fail('新密码至少 6 位');
+  if (newPassword !== confirm) return fail('两次输入不一致');
+  if (newPassword === oldPassword) return fail('不能与当前密码相同');
+
+  btn.disabled = true; msg.className='pwMsg'; msg.textContent='提交中…';
+  try {
+    const { data } = await api('/api/password', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ oldPassword, newPassword })
+    });
+    if (!data.ok) return fail(data.error || '修改失败');
+    msg.className='pwMsg ok'; msg.textContent='密码已修改';
+    setTimeout(closePwModal, 1000);
+  } catch (err) { fail(err.message || '网络错误'); }
+  finally { btn.disabled = false; }
+});
+
+const tbody = $('tbody');
+function setStatus(t, cls) { $('status').textContent = t; $('status').className = cls || ''; }
+function showError(m) {
+  const el = $('error');
+  if (m) { el.textContent = m; el.style.display='block'; } else el.style.display='none';
+}
+
+function render(items) {
+  tbody.innerHTML = '';
+  if (!items.length) {
+    tbody.innerHTML = '<tr><td colspan="4"><div class="empty">📭 没有短信</div></td></tr>';
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  items.forEach(it => {
+    const unread = it.read === '0' ? '<span class="badge unread">未读</span>' : '';
+    const tb = it.type === '1' ? '<span class="badge">收</span>'
+             : it.type === '2' ? '<span class="badge">发</span>' : '';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="id">${escapeHtml(it.id)}</td>
+      <td class="addr">${escapeHtml(it.address)}${tb}</td>
+      <td class="body">${escapeHtml(it.body)}${unread}</td>
+      <td class="time">${escapeHtml(fmtDate(it.date))}</td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+
+async function load() {
+  const keyword = $('keyword').value.trim();
+  const filter = $('filter').value;
+  const limit = $('limit').value;
+  $('searchBtn').disabled = true;
+  $('refreshBtn').disabled = true;
+  showError(null);
+  setStatus('查询中…');
+  const q = new URLSearchParams({ limit, filter });
+  if (keyword) q.set('keyword', keyword);
+  try {
+    const { data } = await api('/api/sms?' + q.toString());
+    if (!data.ok) throw new Error(data.error || '查询失败');
+    render(data.items);
+    $('summary').textContent =
+      `共 ${data.count} 条${keyword ? `（关键词：${keyword}）` : ''}` +
+      `${filter !== 'all' ? `（${filter}）` : ''}`;
+    setStatus(`✅ ${data.count} 条`, 'ok');
+  } catch (e) {
+    showError('查询失败：' + e.message);
+    setStatus('❌ 失败', 'err');
+  } finally {
+    $('searchBtn').disabled = false;
+    $('refreshBtn').disabled = false;
+  }
+}
+
+async function checkDevice() {
+  try {
+    const { data } = await api('/api/devices');
+    if (data.ok) setStatus(`${data.model || '设备'} · Android ${data.android || '?'}`, 'ok');
+  } catch (_) {}
+  load();
+}
+
+$('searchBtn').addEventListener('click', load);
+$('refreshBtn').addEventListener('click', load);
+$('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+$('filter').addEventListener('change', load);
+$('limit').addEventListener('change', load);
+
+(async function boot() {
+  try {
+    const { data } = await api('/api/auth/status');
+    if (data.authenticated) showApp(); else showLogin();
+  } catch (_) { showLogin(); }
+})();
+</script>
+</body>
+</html>

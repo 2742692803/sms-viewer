@@ -7,6 +7,15 @@
 # 运行时数据目录
 data/
 
+# 安卓模块运行时文件（模块源码位于 module/）
+*.pid
+auth.conf
+config.conf
+sessions/
+
+# 构建产物
+*.zip
+
 # 依赖
 node_modules/
 package-lock.json

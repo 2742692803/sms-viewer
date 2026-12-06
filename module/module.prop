@@ -1,0 +1,6 @@
+id=sms_viewer
+name=SMS Viewer 短信查看器
+version=v1.0.0
+versionCode=100
+author=sms-viewer
+description=在手机本地提供短信查看网页服务。基于 root 权限直接查询 content://sms，不依赖 adb 与 PC。默认端口 8080，局域网可访问，带密码保护（默认 123456，登录后可修改）。
