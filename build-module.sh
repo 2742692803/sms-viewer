@@ -40,8 +40,10 @@ echo "==> 打包模块 ${VERSION}"
 rm -f "$OUT"
 
 # zip 结构要求：模块文件位于压缩包根目录
+# 排除 README.md —— 它是仓库文档而非模块运行所需，
+# 排除后可保证「文档改动不影响产物 sha256」。
 ( cd "$MODULE_DIR" && zip -r "../$OUT" . \
-    -x '*.DS_Store' -x '.git*' > /dev/null )
+    -x '*.DS_Store' -x '.git*' -x 'README.md' > /dev/null )
 
 SIZE=$(du -h "$OUT" | cut -f1)
 echo "==> 已生成: $OUT ($SIZE)"
